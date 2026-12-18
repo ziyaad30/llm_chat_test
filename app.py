@@ -286,113 +286,75 @@ def stream_generation(cid, rows, rolled_back=False):
     cancel_event = begin_generation(cid)
 
     def generate():
-        answer_parts = []
-        stream = None
-        first_chunk_shape = None
-        chunk_count = 0
-        last_finish_reason = None
         try:
             with _model_lock:
+                if cancel_event.is_set():
+                    yield json.dumps({"type": "done", "reply": "", "stopped": True,
+                                      "assistant_message_id": None, "rolled_back": rolled_back}) + "\n"
+                    return
+
                 llm = get_model()
                 prompt_messages = cap_prompt_history(llm, model_messages(rows))
-                stream = llm.create_chat_completion(
-                    messages=prompt_messages, max_tokens=MAX_TOKENS,
-                    temperature=TEMPERATURE, top_p=TOP_P,
-                    repeat_penalty=REPEAT_PENALTY, stream=True,
+
+                # Deliberately use non-streaming inference. The browser receives
+                # one complete response only after llama.cpp has finished.
+                result = llm.create_chat_completion(
+                    messages=prompt_messages,
+                    max_tokens=MAX_TOKENS,
+                    temperature=TEMPERATURE,
+                    top_p=TOP_P,
+                    repeat_penalty=REPEAT_PENALTY,
+                    stream=False,
                 )
-                try:
-                    for chunk in stream:
-                        if cancel_event.is_set():
-                            break
-                        chunk_count += 1
-                        choice = (chunk.get("choices") or [{}])[0] or {}
-                        delta = choice.get("delta") or {}
-                        last_finish_reason = choice.get("finish_reason")
-                        if first_chunk_shape is None:
-                            first_chunk_shape = {
-                                "chunk_keys": list(chunk.keys()),
-                                "choice_keys": list(choice.keys()),
-                                "delta_keys": list(delta.keys()) if isinstance(delta, dict) else [],
-                                "delta_type": type(delta).__name__,
-                                "content_type": type(delta.get("content")).__name__ if isinstance(delta, dict) else None,
-                                "finish_reason": last_finish_reason,
-                            }
-                        piece = _stream_text(delta.get("content")) if isinstance(delta, dict) else _stream_text(delta)
-                        if not piece and isinstance(choice.get("text"), str):
-                            piece = choice["text"]
-                        if piece:
-                            answer_parts.append(piece)
-                            yield json.dumps({"type": "token", "text": piece}, ensure_ascii=False) + "\n"
-                finally:
-                    close_stream = getattr(stream, "close", None)
-                    if close_stream:
-                        close_stream()
+                answer = _completion_text(result).strip()
 
-                answer = "".join(answer_parts).strip()
-                # Retry rare vision cases where the stream ends without assistant text.
-                if not answer and not cancel_event.is_set():
-                    app.logger.warning(
-                        "Qwen stream returned no text (chunks=%s, finish_reason=%s, first_chunk=%s); retrying non-streaming",
-                        chunk_count, last_finish_reason, first_chunk_shape,
+                if not answer:
+                    choices = result.get("choices") or []
+                    choice = choices[0] if choices else {}
+                    message = (choice or {}).get("message") or {}
+                    app.logger.error(
+                        "Qwen non-streaming completion returned empty text; "
+                        "choice_keys=%s message_keys=%s content_type=%s "
+                        "content_repr=%r finish_reason=%s",
+                        list((choice or {}).keys()),
+                        list(message.keys()) if isinstance(message, dict) else [],
+                        type(message.get("content")).__name__ if isinstance(message, dict) else None,
+                        message.get("content") if isinstance(message, dict) else None,
+                        (choice or {}).get("finish_reason"),
                     )
-                    fallback = llm.create_chat_completion(
-                        messages=prompt_messages, max_tokens=MAX_TOKENS,
-                        temperature=TEMPERATURE, top_p=TOP_P,
-                        repeat_penalty=REPEAT_PENALTY, stream=False,
+                    raise RuntimeError(
+                        "Qwen returned an empty response. See the Flask log for the completion content details."
                     )
-                    answer = _completion_text(fallback).strip()
-                    if answer:
-                        answer_parts.append(answer)
-                        yield json.dumps({"type": "token", "text": answer}, ensure_ascii=False) + "\n"
-                    else:
-                        fallback_choices = fallback.get("choices") or []
-                        fallback_choice = fallback_choices[0] if fallback_choices else {}
-                        fallback_message = (fallback_choice or {}).get("message") or {}
-                        app.logger.error(
-                            "Qwen non-streaming fallback also returned no text; choice_keys=%s message_keys=%s finish_reason=%s",
-                            list((fallback_choice or {}).keys()),
-                            list(fallback_message.keys()) if isinstance(fallback_message, dict) else [],
-                            (fallback_choice or {}).get("finish_reason"),
-                        )
 
-            answer = "".join(answer_parts).strip()
-            if not answer and not cancel_event.is_set():
-                raise RuntimeError("Qwen returned an empty response in both streaming and non-streaming modes. Check the server log for response structure.")
+            # Emit the complete answer as one event; no token-by-token output.
+            yield json.dumps({"type": "token", "text": answer}, ensure_ascii=False) + "\\n"
+
             assistant_id = None
-            if answer:
-                with connect() as c:
-                    cur = c.execute(
-                        "INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",
-                        (cid, "assistant", answer, now()),
-                    )
-                    assistant_id = cur.lastrowid
-                    trim_history(c, cid)
-                    c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now(), cid))
+            with connect() as c:
+                cur = c.execute(
+                    "INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",
+                    (cid, "assistant", answer, now()),
+                )
+                assistant_id = cur.lastrowid
+                trim_history(c, cid)
+                c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now(), cid))
+
             yield json.dumps({
-                "type": "done", "reply": answer,
-                "stopped": cancel_event.is_set(),
+                "type": "done",
+                "reply": answer,
+                "stopped": False,
                 "assistant_message_id": assistant_id,
                 "rolled_back": rolled_back,
-            }, ensure_ascii=False) + "\n"
+            }, ensure_ascii=False) + "\\n"
         except GeneratorExit:
             raise
         except Exception as exc:
-            app.logger.exception("Qwen streaming generation failed")
-            yield json.dumps({"type": "error", "error": str(exc)}, ensure_ascii=False) + "\n"
+            app.logger.exception("Qwen non-streaming generation failed")
+            yield json.dumps({"type": "error", "error": str(exc)}, ensure_ascii=False) + "\\n"
         finally:
-            if stream is not None:
-                close_stream = getattr(stream, "close", None)
-                if close_stream:
-                    try:
-                        close_stream()
-                    except Exception:
-                        app.logger.debug("Stream close failed", exc_info=True)
             end_generation(cid, cancel_event)
 
-    return Response(
-        stream_with_context(generate()), mimetype="application/x-ndjson",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-    )
+    return Response(stream_with_context(generate()), mimetype="application/x-ndjson")
 
 
 @app.post("/api/messages/<int:mid>/edit")
