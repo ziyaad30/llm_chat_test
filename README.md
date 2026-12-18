@@ -51,6 +51,6 @@ PNG, JPEG, WebP and BMP are accepted. The upload is saved unchanged. Scalerack's
 The server binds to 127.0.0.1. Chat database and image uploads are stored under data/, which is excluded from Git.
 
 
-## Live response streaming
+## Response behavior
 
-Assistant responses stream from Flask to the browser as newline-delimited JSON events. Generated text appears incrementally for both new messages and Edit & regenerate. Completed assistant responses are saved to SQLite, and the Stop button cancels generation while preserving any partial response already generated.
+Qwen uses one non-streaming completion, and Flask returns one ordinary JSON response after generation finishes. The browser displays the complete answer at once. The Stop button cannot interrupt an in-progress model call.
