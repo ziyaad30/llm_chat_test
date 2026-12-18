@@ -33,6 +33,8 @@ DATA.mkdir(exist_ok=True); UPLOADS.mkdir(exist_ok=True)
 _model = None
 _model_lock = threading.Lock()
 _load_lock = threading.Lock()
+_generation_lock = threading.Lock()
+_active_generations = {}
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -174,6 +176,29 @@ def delete_conversation(cid):
         except OSError: pass
     return jsonify({"ok":True})
 
+
+def begin_generation(cid):
+    event = threading.Event()
+    with _generation_lock:
+        if cid in _active_generations:
+            raise RuntimeError("A response is already being generated for this conversation.")
+        _active_generations[cid] = event
+    return event
+
+def end_generation(cid, event):
+    with _generation_lock:
+        if _active_generations.get(cid) is event:
+            _active_generations.pop(cid, None)
+
+@app.post("/api/stop/<cid>")
+def stop_generation(cid):
+    with _generation_lock:
+        event = _active_generations.get(cid)
+        if event is None:
+            return jsonify({"stopping": False, "message": "No generation is currently running."}), 409
+        event.set()
+    return jsonify({"stopping": True})
+
 @app.post("/api/messages/<int:mid>/edit")
 def edit_message(mid):
     payload=request.get_json(silent=True) or {}
@@ -211,19 +236,24 @@ def edit_message(mid):
             rows=c.execute(
                 "SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)
             ).fetchall()
-        with _model_lock:
-            llm=get_model()
-            prompt_messages=cap_prompt_history(llm,model_messages(rows))
-            result=llm.create_chat_completion(
-                messages=prompt_messages,max_tokens=MAX_TOKENS,
-                temperature=TEMPERATURE,top_p=TOP_P,
-                repeat_penalty=REPEAT_PENALTY
-            )
+        cancel_event = begin_generation(cid)
+        try:
+            with _model_lock:
+                llm=get_model()
+                prompt_messages=cap_prompt_history(llm,model_messages(rows))
+                result=llm.create_chat_completion(
+                    messages=prompt_messages,max_tokens=MAX_TOKENS,
+                    temperature=TEMPERATURE,top_p=TOP_P,
+                    repeat_penalty=REPEAT_PENALTY,
+                    stopping_criteria=[lambda tokens, logits: cancel_event.is_set()]
+                )
+        finally:
+            end_generation(cid, cancel_event)
         answer=result["choices"][0]["message"]["content"]
         if isinstance(answer,list):
             answer="\n".join(p.get("text","") for p in answer if isinstance(p,dict))
         answer=str(answer or "").strip()
-        if not answer:
+        if not answer and not cancel_event.is_set():
             raise RuntimeError("Model returned an empty response.")
         with connect() as c:
             cur=c.execute(
@@ -233,7 +263,7 @@ def edit_message(mid):
             assistant_id=cur.lastrowid
             trim_history(c,cid)
             c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
-        return jsonify({"reply":answer,"assistant_message_id":assistant_id,"rolled_back":True})
+        return jsonify({"reply":answer,"assistant_message_id":assistant_id,"rolled_back":True,"stopped":cancel_event.is_set()})
     except Exception as e:
         app.logger.exception("Qwen edit/regeneration failed")
         return jsonify({
@@ -259,18 +289,27 @@ def chat():
         trim_history(c,cid)
     try:
         with connect() as c: rows=c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)).fetchall()
-        with _model_lock:
-            llm=get_model()
-            prompt_messages=cap_prompt_history(llm,model_messages(rows))
-            result=llm.create_chat_completion(messages=prompt_messages,max_tokens=MAX_TOKENS,temperature=TEMPERATURE,top_p=TOP_P,repeat_penalty=REPEAT_PENALTY)
+        cancel_event = begin_generation(cid)
+        try:
+            with _model_lock:
+                llm=get_model()
+                prompt_messages=cap_prompt_history(llm,model_messages(rows))
+                result=llm.create_chat_completion(
+                    messages=prompt_messages,max_tokens=MAX_TOKENS,
+                    temperature=TEMPERATURE,top_p=TOP_P,
+                    repeat_penalty=REPEAT_PENALTY,
+                    stopping_criteria=[lambda tokens, logits: cancel_event.is_set()]
+                )
+        finally:
+            end_generation(cid, cancel_event)
         answer=result["choices"][0]["message"]["content"]
         if isinstance(answer,list): answer="\n".join(p.get("text","") for p in answer if isinstance(p,dict))
         answer=str(answer or "").strip()
-        if not answer: raise RuntimeError("Model returned an empty response.")
+        if not answer and not cancel_event.is_set(): raise RuntimeError("Model returned an empty response.")
         with connect() as c:
             c.execute("INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",(cid,"assistant",answer,now()))
             trim_history(c,cid); c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
-        return jsonify({"reply":answer})
+        return jsonify({"reply":answer,"stopped":cancel_event.is_set()})
     except Exception as e:
         app.logger.exception("Qwen chat failed")
         return jsonify({"error":"Generation failed: "+str(e)}),500
