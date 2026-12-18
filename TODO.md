@@ -5,6 +5,7 @@
 - [x] Remove the Flask chat application and its conversation/image-upload frontend.
 - [x] Establish trainer project documentation and a minimal status UI.
 - [x] Add a generic frozen-linear + LoRA autograd prototype.
+- [x] Run generic autograd tests against a synthetic CPU dequantizer (development runtime).
 - [ ] Run tests in the user's Windows CUDA environment.
 
 ## Phase 1 — prove quantized linear backward
