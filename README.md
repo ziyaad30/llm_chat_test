@@ -32,7 +32,7 @@ Do not reinstall or replace your working llama-cpp-python build. requirements.tx
 The default model paths are the local Windows paths from the existing setup. Override them with QWEN_MODEL_PATH and QWEN_MMPROJ_PATH if required.
 
 ## Configuration
-QWEN_MODEL_PATH, QWEN_MMPROJ_PATH, QWEN_GPU_LAYERS, QWEN_CONTEXT, QWEN_BATCH, QWEN_MAX_TOKENS, QWEN_TEMPERATURE, QWEN_TOP_P, QWEN_IMAGE_SCALE (default 0.60, meaning 60% of original width and height), MAX_HISTORY_TURNS, MAX_UPLOAD_MB and PORT can be set as environment variables.
+QWEN_MODEL_PATH, QWEN_MMPROJ_PATH, QWEN_GPU_LAYERS, QWEN_CONTEXT, QWEN_BATCH, QWEN_MAX_TOKENS, QWEN_TEMPERATURE, QWEN_TOP_P, QWEN_IMAGE_SCALE (default 0.60), QWEN_IMAGE_MAX_SIDE (default 768 pixels; caps the longest side after scaling), MAX_HISTORY_TURNS, MAX_UPLOAD_MB and PORT can be set as environment variables.
 
 For example in Windows CMD:
 
