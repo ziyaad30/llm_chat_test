@@ -284,77 +284,58 @@ def _completion_text(result):
 
 def stream_generation(cid, rows, rolled_back=False):
     cancel_event = begin_generation(cid)
-
-    def generate():
-        try:
-            with _model_lock:
-                if cancel_event.is_set():
-                    yield json.dumps({"type": "done", "reply": "", "stopped": True,
-                                      "assistant_message_id": None, "rolled_back": rolled_back}) + "\n"
-                    return
-
-                llm = get_model()
-                prompt_messages = cap_prompt_history(llm, model_messages(rows))
-
-                # Deliberately use non-streaming inference. The browser receives
-                # one complete response only after llama.cpp has finished.
-                result = llm.create_chat_completion(
-                    messages=prompt_messages,
-                    max_tokens=MAX_TOKENS,
-                    temperature=TEMPERATURE,
-                    top_p=TOP_P,
-                    repeat_penalty=REPEAT_PENALTY,
-                    stream=False,
+    try:
+        with _model_lock:
+            llm = get_model()
+            prompt_messages = cap_prompt_history(llm, model_messages(rows))
+            # One complete completion: no token streaming and no streamed HTTP response.
+            result = llm.create_chat_completion(
+                messages=prompt_messages,
+                max_tokens=MAX_TOKENS,
+                temperature=TEMPERATURE,
+                top_p=TOP_P,
+                repeat_penalty=REPEAT_PENALTY,
+                stream=False,
+            )
+            answer = _completion_text(result).strip()
+            if not answer:
+                choices = result.get("choices") or []
+                choice = choices[0] if choices else {}
+                message = (choice or {}).get("message") or {}
+                app.logger.error(
+                    "Qwen non-streaming completion returned empty text; "
+                    "choice_keys=%s message_keys=%s content_type=%s "
+                    "content_repr=%r finish_reason=%s",
+                    list((choice or {}).keys()),
+                    list(message.keys()) if isinstance(message, dict) else [],
+                    type(message.get("content")).__name__ if isinstance(message, dict) else None,
+                    message.get("content") if isinstance(message, dict) else None,
+                    (choice or {}).get("finish_reason"),
                 )
-                answer = _completion_text(result).strip()
+                return jsonify({
+                    "error": "Qwen returned an empty response. See the Flask log for completion details."
+                }), 500
 
-                if not answer:
-                    choices = result.get("choices") or []
-                    choice = choices[0] if choices else {}
-                    message = (choice or {}).get("message") or {}
-                    app.logger.error(
-                        "Qwen non-streaming completion returned empty text; "
-                        "choice_keys=%s message_keys=%s content_type=%s "
-                        "content_repr=%r finish_reason=%s",
-                        list((choice or {}).keys()),
-                        list(message.keys()) if isinstance(message, dict) else [],
-                        type(message.get("content")).__name__ if isinstance(message, dict) else None,
-                        message.get("content") if isinstance(message, dict) else None,
-                        (choice or {}).get("finish_reason"),
-                    )
-                    raise RuntimeError(
-                        "Qwen returned an empty response. See the Flask log for the completion content details."
-                    )
+        with connect() as c:
+            cur = c.execute(
+                "INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",
+                (cid, "assistant", answer, now()),
+            )
+            assistant_id = cur.lastrowid
+            trim_history(c, cid)
+            c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now(), cid))
 
-            # Emit the complete answer as one event; no token-by-token output.
-            yield json.dumps({"type": "token", "text": answer}, ensure_ascii=False) + "\\n"
-
-            assistant_id = None
-            with connect() as c:
-                cur = c.execute(
-                    "INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",
-                    (cid, "assistant", answer, now()),
-                )
-                assistant_id = cur.lastrowid
-                trim_history(c, cid)
-                c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now(), cid))
-
-            yield json.dumps({
-                "type": "done",
-                "reply": answer,
-                "stopped": False,
-                "assistant_message_id": assistant_id,
-                "rolled_back": rolled_back,
-            }, ensure_ascii=False) + "\\n"
-        except GeneratorExit:
-            raise
-        except Exception as exc:
-            app.logger.exception("Qwen non-streaming generation failed")
-            yield json.dumps({"type": "error", "error": str(exc)}, ensure_ascii=False) + "\\n"
-        finally:
-            end_generation(cid, cancel_event)
-
-    return Response(stream_with_context(generate()), mimetype="application/x-ndjson")
+        return jsonify({
+            "reply": answer,
+            "stopped": False,
+            "assistant_message_id": assistant_id,
+            "rolled_back": rolled_back,
+        })
+    except Exception as exc:
+        app.logger.exception("Qwen non-streaming generation failed")
+        return jsonify({"error": str(exc)}), 500
+    finally:
+        end_generation(cid, cancel_event)
 
 
 @app.post("/api/messages/<int:mid>/edit")
