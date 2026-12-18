@@ -266,6 +266,8 @@ def stream_generation(cid, rows, rolled_back=False):
                         close_stream()
 
             answer = "".join(answer_parts).strip()
+            if not answer and not cancel_event.is_set():
+                raise RuntimeError("Model returned an empty response.")
             assistant_id = None
             if answer:
                 with connect() as c:
