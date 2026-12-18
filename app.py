@@ -68,15 +68,20 @@ def data_url(rel,mime):
     return "data:"+mime+";base64,"+base64.b64encode((ROOT/rel).read_bytes()).decode("ascii")
 
 def trim_history(c,cid):
-    rows=c.execute("SELECT id,role FROM messages WHERE conversation_id=? ORDER BY id DESC",(cid,)).fetchall()
-    turns=0; keep=[]
-    for row in rows:
-        if row["role"]=="user": turns+=1
-        if turns<=MAX_HISTORY_TURNS: keep.append(row["id"])
-    if keep:
-        marks=",".join("?" for _ in keep)
-        c.execute(f"DELETE FROM messages WHERE conversation_id=? AND id NOT IN ({marks})",(cid,*keep))
-    else: c.execute("DELETE FROM messages WHERE conversation_id=?",(cid,))
+    # Keep the latest N user turns and every message belonging to those turns.
+    cutoff=c.execute(
+        "SELECT id FROM messages WHERE conversation_id=? AND role='user' ORDER BY id DESC LIMIT 1 OFFSET ?",
+        (cid,MAX_HISTORY_TURNS-1)
+    ).fetchone()
+    if cutoff is None: return
+    old=c.execute(
+        "SELECT image_path FROM messages WHERE conversation_id=? AND id<? AND image_path IS NOT NULL",
+        (cid,cutoff["id"])
+    ).fetchall()
+    for row in old:
+        try: (ROOT/row["image_path"]).unlink(missing_ok=True)
+        except OSError: pass
+    c.execute("DELETE FROM messages WHERE conversation_id=? AND id<?",(cid,cutoff["id"]))
 
 def model_messages(rows):
     out=[{"role":"system","content":SYSTEM_PROMPT}]
@@ -108,7 +113,25 @@ def new_conversation():
 def messages(cid):
     if not exists(cid): return jsonify({"error":"Conversation not found."}),404
     with connect() as c: rows=c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)).fetchall()
-    return jsonify([{"id":r["id"],"role":r["role"],"content":r["content"],"has_image":bool(r["image_path"])} for r in rows])
+    return jsonify([{"id":r["id"],"role":r["role"],"content":r["content"],"has_image":bool(r["image_path"]),"image_url":f"/api/images/{r['id']}" if r["image_path"] else None} for r in rows])
+
+@app.get("/api/images/<int:mid>")
+def message_image(mid):
+    with connect() as c:
+        row=c.execute("SELECT image_path,image_mime FROM messages WHERE id=?",(mid,)).fetchone()
+    if not row or not row["image_path"]: return jsonify({"error":"Image not found."}),404
+    path=ROOT/row["image_path"]
+    if not path.is_file(): return jsonify({"error":"Image file is missing."}),404
+    return send_file(path,mimetype=row["image_mime"],conditional=True)
+
+@app.patch("/api/conversations/<cid>")
+def rename_conversation(cid):
+    title=str((request.get_json(silent=True) or {}).get("title","")).strip()[:80]
+    if not title: return jsonify({"error":"Enter a conversation title."}),400
+    with connect() as c:
+        cur=c.execute("UPDATE conversations SET title=?,updated_at=? WHERE id=?",(title,now(),cid))
+        if cur.rowcount==0: return jsonify({"error":"Conversation not found."}),404
+    return jsonify({"ok":True,"title":title})
 
 @app.delete("/api/conversations/<cid>")
 def delete_conversation(cid):
