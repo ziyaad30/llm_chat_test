@@ -18,7 +18,7 @@ MAX_TOKENS = int(os.getenv("QWEN_MAX_TOKENS", "1200"))
 TEMPERATURE = float(os.getenv("QWEN_TEMPERATURE", "0.35"))
 TOP_P = float(os.getenv("QWEN_TOP_P", "0.90"))
 REPEAT_PENALTY = 1.05
-MAX_HISTORY_TURNS = max(1, int(os.getenv("MAX_HISTORY_TURNS", "8")))
+MAX_HISTORY_TURNS = max(1, int(os.getenv("MAX_HISTORY_TURNS", "20")))
 MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "20")))
 SYSTEM_PROMPT = """You are a capable, practical, general-purpose AI assistant. Your primary job is to understand what the user is asking and help them accomplish it accurately, directly, and efficiently.
 
