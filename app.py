@@ -1,5 +1,5 @@
 from __future__ import annotations
-import base64, mimetypes, sqlite3, threading, uuid
+import base64, mimetypes, os, sqlite3, threading, uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, jsonify, render_template, request
@@ -9,12 +9,17 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 UPLOADS = DATA / "uploads"
 DB_PATH = DATA / "chat_history.sqlite3"
-MODEL_PATH = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\text_encoders\Qwen3VL-4B-Instruct-Q4_K_M.gguf")
-MMPROJ_PATH = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\clip_vision\mmproj-Qwen3VL-4B-Instruct-F16.gguf")
-N_CTX, N_GPU_LAYERS, N_BATCH = 4096, 15, 1024
-MAX_TOKENS, TEMPERATURE, TOP_P, REPEAT_PENALTY = 1200, 0.35, 0.90, 1.05
-MAX_HISTORY_TURNS = 8
-MAX_UPLOAD_MB = 20
+MODEL_PATH = Path(os.getenv("QWEN_MODEL_PATH", r"C:\Users\User\PycharmProjects\pythonProject\models\text_encoders\Qwen3VL-4B-Instruct-Q4_K_M.gguf"))
+MMPROJ_PATH = Path(os.getenv("QWEN_MMPROJ_PATH", r"C:\Users\User\PycharmProjects\pythonProject\models\clip_vision\mmproj-Qwen3VL-4B-Instruct-F16.gguf"))
+N_CTX = int(os.getenv("QWEN_CONTEXT", "4096"))
+N_GPU_LAYERS = int(os.getenv("QWEN_GPU_LAYERS", "15"))
+N_BATCH = int(os.getenv("QWEN_BATCH", "1024"))
+MAX_TOKENS = int(os.getenv("QWEN_MAX_TOKENS", "1200"))
+TEMPERATURE = float(os.getenv("QWEN_TEMPERATURE", "0.35"))
+TOP_P = float(os.getenv("QWEN_TOP_P", "0.90"))
+REPEAT_PENALTY = 1.05
+MAX_HISTORY_TURNS = max(1, int(os.getenv("MAX_HISTORY_TURNS", "8")))
+MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "20")))
 SYSTEM_PROMPT = """You are a patient, practical prompting tutor. Help the user learn effective prompting through conversation. Preserve the user's intent. When reviewing a prompt, explain what works, identify important ambiguities, offer a revised version when useful, and explain why you changed it. Do not silently add constraints or change the subject. Teach visual prompting, scene structure, subject/action descriptions, camera framing and movement, lighting, timing, and continuity when relevant. Distinguish prompt influence from model limitations. Answer general questions normally; do not force every answer into a rewrite. Be specific, readable, and concise."""
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
@@ -133,6 +138,14 @@ def rename_conversation(cid):
         if cur.rowcount==0: return jsonify({"error":"Conversation not found."}),404
     return jsonify({"ok":True,"title":title})
 
+@app.patch("/api/conversations/<cid>")
+def rename_conversation(cid):
+    title=request.json.get("title","").strip() if request.is_json else ""
+    if not exists(cid): return jsonify({"error":"Conversation not found."}),404
+    if not title: return jsonify({"error":"Title cannot be empty."}),400
+    with connect() as c: c.execute("UPDATE conversations SET title=?,updated_at=? WHERE id=?",(title[:80],now(),cid))
+    return jsonify({"ok":True,"title":title[:80]})
+
 @app.delete("/api/conversations/<cid>")
 def delete_conversation(cid):
     with connect() as c:
@@ -183,4 +196,4 @@ if __name__=="__main__":
     init_db()
     print(f"Qwen Prompting Studio · rolling history: {MAX_HISTORY_TURNS} exchanges")
     print("Model loads on first message and remains loaded until shutdown.")
-    app.run(host="127.0.0.1",port=5000,debug=False,threaded=True)
+    app.run(host="127.0.0.1",port=int(os.getenv("PORT","5000")),debug=False,threaded=True)
