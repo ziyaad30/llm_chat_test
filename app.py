@@ -221,7 +221,7 @@ def edit_message(mid):
             )
         answer=result["choices"][0]["message"]["content"]
         if isinstance(answer,list):
-            answer="\\n".join(p.get("text","") for p in answer if isinstance(p,dict))
+            answer="\n".join(p.get("text","") for p in answer if isinstance(p,dict))
         answer=str(answer or "").strip()
         if not answer:
             raise RuntimeError("Model returned an empty response.")
