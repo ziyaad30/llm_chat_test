@@ -49,3 +49,8 @@ PNG, JPEG, WebP and BMP are accepted. The upload is saved unchanged and sent to 
 
 ## Local security
 The server binds to 127.0.0.1. Chat database and image uploads are stored under data/, which is excluded from Git.
+
+
+## Live response streaming
+
+Assistant responses stream from Flask to the browser as newline-delimited JSON events. Generated text appears incrementally for both new messages and Edit & regenerate. Completed assistant responses are saved to SQLite, and the Stop button cancels generation while preserving any partial response already generated.
