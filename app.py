@@ -259,7 +259,7 @@ def stop_generation(cid):
     return jsonify({"stopping": True})
 
 def _stream_text(value):
-    """Extract visible text from common OpenAI-compatible streaming content shapes."""
+    """Extract visible text from llama.cpp/OpenAI-compatible content blocks."""
     if isinstance(value, str):
         return value
     if isinstance(value, list):
@@ -272,6 +272,16 @@ def _stream_text(value):
     return ""
 
 
+def _completion_text(result):
+    """Extract assistant text from a non-streaming chat completion."""
+    choices = result.get("choices") or []
+    if not choices:
+        return ""
+    choice = choices[0] or {}
+    message = choice.get("message") or {}
+    return _stream_text(message.get("content")) or _stream_text(choice.get("text"))
+
+
 def stream_generation(cid, rows, rolled_back=False):
     cancel_event = begin_generation(cid)
 
@@ -279,6 +289,8 @@ def stream_generation(cid, rows, rolled_back=False):
         answer_parts = []
         stream = None
         first_chunk_shape = None
+        chunk_count = 0
+        last_finish_reason = None
         try:
             with _model_lock:
                 llm = get_model()
@@ -292,17 +304,20 @@ def stream_generation(cid, rows, rolled_back=False):
                     for chunk in stream:
                         if cancel_event.is_set():
                             break
+                        chunk_count += 1
                         choice = (chunk.get("choices") or [{}])[0] or {}
                         delta = choice.get("delta") or {}
+                        last_finish_reason = choice.get("finish_reason")
                         if first_chunk_shape is None:
                             first_chunk_shape = {
                                 "chunk_keys": list(chunk.keys()),
                                 "choice_keys": list(choice.keys()),
                                 "delta_keys": list(delta.keys()) if isinstance(delta, dict) else [],
-                                "content_type": type(delta.get("content")).__name__ if isinstance(delta, dict) else type(delta).__name__,
-                                "finish_reason": choice.get("finish_reason"),
+                                "delta_type": type(delta).__name__,
+                                "content_type": type(delta.get("content")).__name__ if isinstance(delta, dict) else None,
+                                "finish_reason": last_finish_reason,
                             }
-                        piece = _stream_text(delta.get("content")) if isinstance(delta, dict) else ""
+                        piece = _stream_text(delta.get("content")) if isinstance(delta, dict) else _stream_text(delta)
                         if not piece and isinstance(choice.get("text"), str):
                             piece = choice["text"]
                         if piece:
@@ -313,10 +328,36 @@ def stream_generation(cid, rows, rolled_back=False):
                     if close_stream:
                         close_stream()
 
+                answer = "".join(answer_parts).strip()
+                # Retry rare vision cases where the stream ends without assistant text.
+                if not answer and not cancel_event.is_set():
+                    app.logger.warning(
+                        "Qwen stream returned no text (chunks=%s, finish_reason=%s, first_chunk=%s); retrying non-streaming",
+                        chunk_count, last_finish_reason, first_chunk_shape,
+                    )
+                    fallback = llm.create_chat_completion(
+                        messages=prompt_messages, max_tokens=MAX_TOKENS,
+                        temperature=TEMPERATURE, top_p=TOP_P,
+                        repeat_penalty=REPEAT_PENALTY, stream=False,
+                    )
+                    answer = _completion_text(fallback).strip()
+                    if answer:
+                        answer_parts.append(answer)
+                        yield json.dumps({"type": "token", "text": answer}, ensure_ascii=False) + "\n"
+                    else:
+                        fallback_choices = fallback.get("choices") or []
+                        fallback_choice = fallback_choices[0] if fallback_choices else {}
+                        fallback_message = (fallback_choice or {}).get("message") or {}
+                        app.logger.error(
+                            "Qwen non-streaming fallback also returned no text; choice_keys=%s message_keys=%s finish_reason=%s",
+                            list((fallback_choice or {}).keys()),
+                            list(fallback_message.keys()) if isinstance(fallback_message, dict) else [],
+                            (fallback_choice or {}).get("finish_reason"),
+                        )
+
             answer = "".join(answer_parts).strip()
             if not answer and not cancel_event.is_set():
-                app.logger.error("Qwen stream contained no text; first chunk structure: %s", first_chunk_shape)
-                raise RuntimeError("The model stream finished without any text. Check the logged chunk structure; no image or prompt data was logged.")
+                raise RuntimeError("Qwen returned an empty response in both streaming and non-streaming modes. Check the server log for response structure.")
             assistant_id = None
             if answer:
                 with connect() as c:
