@@ -6,14 +6,14 @@ A local Flask chat interface for your existing Qwen3-VL GGUF model and custom ll
 - Chat interface with multiple conversations, rename and delete.
 - SQLite persistence.
 - Configurable retention: the latest N user/assistant exchanges are retained. Older database rows and their uploaded images are actually deleted after a successful assistant reply.
-- Image attachments are passed through at their original dimensions and original bytes. No resizing, recompression, conversion, or EXIF rewriting.
+- Uploaded image originals are stored byte-for-byte. Images larger than QWEN_MAX_IMAGE_SIDE are downscaled in memory with Scalerack Lanczos before being sent to Qwen; the stored original and chat thumbnail remain unchanged.
 - One model instance remains loaded until the Flask process exits. Inference is serialized.
 - Prompt tutor behaviour for prompt structure, camera movement, subject motion and iterative improvement.
 
 ## Install and run
 Use the Python environment where your existing custom llama-cpp-python build and Qwen25VLChatHandler already work.
 
-    python -m pip install Flask
+    python -m pip install -r requirements.txt
     python app.py
 
 Open http://127.0.0.1:5000
@@ -32,7 +32,7 @@ Do not reinstall or replace your working llama-cpp-python build. requirements.tx
 The default model paths are the local Windows paths from the existing setup. Override them with QWEN_MODEL_PATH and QWEN_MMPROJ_PATH if required.
 
 ## Configuration
-QWEN_MODEL_PATH, QWEN_MMPROJ_PATH, QWEN_GPU_LAYERS, QWEN_CONTEXT, QWEN_BATCH, QWEN_MAX_TOKENS, QWEN_TEMPERATURE, QWEN_TOP_P, MAX_HISTORY_TURNS, MAX_UPLOAD_MB and PORT can be set as environment variables.
+QWEN_MODEL_PATH, QWEN_MMPROJ_PATH, QWEN_GPU_LAYERS, QWEN_CONTEXT, QWEN_BATCH, QWEN_MAX_TOKENS, QWEN_TEMPERATURE, QWEN_TOP_P, QWEN_MAX_IMAGE_SIDE (default 2048 pixels), MAX_HISTORY_TURNS, MAX_UPLOAD_MB and PORT can be set as environment variables.
 
 For example in Windows CMD:
 
@@ -45,7 +45,7 @@ For example in Windows CMD:
 MAX_HISTORY_TURNS=20 retains twenty user messages and their twenty assistant replies per conversation (40 rows). Before each model request, the app also estimates text-token usage and drops the oldest complete exchanges from the active prompt when needed, reserving context space for the answer and image processing. This active-prompt trimming does not change the saved history limit. When a new user message arrives, the database is pruned to the latest N user turns before the prompt is built; older rows and their image files are deleted. Conversations are independent; messages from another conversation are never sent to the model.
 
 ## Image policy
-PNG, JPEG, WebP and BMP are accepted. The upload is saved unchanged and sent to Qwen as a data URL. There is no image processing or resizing step.
+PNG, JPEG, WebP and BMP are accepted. The upload is saved unchanged. If its longest edge exceeds QWEN_MAX_IMAGE_SIDE (default 2048), Scalerack's Lanczos resampler creates an in-memory PNG for Qwen's vision encoder. The original file is never overwritten; chat history and image previews continue to use the original upload. Images within the limit are passed through unchanged.
 
 ## Local security
 The server binds to 127.0.0.1. Chat database and image uploads are stored under data/, which is excluded from Git.
