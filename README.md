@@ -42,7 +42,7 @@ For example in Windows CMD:
     python app.py
 
 ## History policy
-MAX_HISTORY_TURNS=8 retains eight user messages and their eight assistant replies per conversation (16 rows). When a new assistant reply is saved, older messages are deleted from SQLite and any image files attached to those messages are deleted too. Conversations are independent; messages from another conversation are never sent to the model.
+MAX_HISTORY_TURNS=8 retains eight user messages and their eight assistant replies per conversation (16 rows). Before each model request, the app also estimates text-token usage and drops the oldest complete exchanges from the active prompt when needed, reserving context space for the answer and image processing. This active-prompt trimming does not change the saved history limit. When a new user message arrives, the database is pruned to the latest N user turns before the prompt is built; older rows and their image files are deleted. Conversations are independent; messages from another conversation are never sent to the model.
 
 ## Image policy
 PNG, JPEG, WebP and BMP are accepted. The upload is saved unchanged and sent to Qwen as a data URL. There is no image processing or resizing step.
