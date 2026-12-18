@@ -1,56 +1,72 @@
-# Qwen Prompting Studio
+# Sulphur 2 LoRA Trainer
 
-A local Flask chat interface for your existing Qwen3-VL GGUF model and custom llama-cpp-python build.
+Independent development project for investigating LoRA training directly through frozen, CPU/mmap-resident GGUF weights.
 
-## Features
-- Chat interface with multiple conversations, rename and delete.
-- SQLite persistence.
-- Configurable retention: the latest N user/assistant exchanges are retained. Older database rows and their uploaded images are actually deleted after a successful assistant reply.
-- Uploaded image originals are stored byte-for-byte. Images larger than QWEN_MAX_IMAGE_SIDE are downscaled in memory with Scalerack Lanczos before being sent to Qwen; the stored original and chat thumbnail remain unchanged.
-- One model instance remains loaded until the Flask process exits. Inference is serialized.
-- Prompt tutor behaviour for prompt structure, camera movement, subject motion and iterative improvement.
+This repository was repurposed from a small Flask chat application. The chat application is removed on the `trainer-dev` branch. The original `main` branch is preserved.
 
-## Install and run
-Use the Python environment where your existing custom llama-cpp-python build and Qwen25VLChatHandler already work.
+## Current status
 
-    python -m pip install -r requirements.txt
-    python app.py
+**Prototype scaffold only. Training is not implemented yet.**
 
-Open http://127.0.0.1:5000
+The first engineering milestone is a custom quantized linear autograd operation:
+- Keep quantized GGUF storage on ordinary CPU memory.
+- Materialize only the active projection for its forward operation.
+- Discard the temporary unpacked matrix after forward.
+- Re-materialize it during backward to calculate input gradients.
+- Never calculate gradients for frozen base weights.
+- Train LoRA A/B parameters in FP32.
+- Verify forward and gradients against a full-precision reference.
 
-Do not reinstall or replace your working llama-cpp-python build. requirements.txt is provided for reference; install Flask separately if needed.
+The current `trainer/linear.py` provides the generic autograd/LoRA wrapper with an injected dequantization callback. It does **not** yet decode GGUF Q4_K_M blocks itself. A real GGUF decoder and format-specific tests are required before connecting it to Sulphur 2.
 
-## Defaults
-- Model: Qwen3-VL-4B-Instruct-Uncensored-abliterated.Q8_0.gguf
-- mmproj: mmproj-Qwen3VL-4B-Instruct-F16.gguf
-- Handler: Qwen25VLChatHandler (no fallback)
-- GPU layers: 15
-- Context: 4096
-- Batch: 1024
-- History: 20 exchanges
+## Target environment
 
-The default model paths are the local Windows paths from the existing setup. Override them with QWEN_MODEL_PATH and QWEN_MMPROJ_PATH if required.
+- Windows 11
+- Python 3.12
+- PyTorch CUDA build compatible with the installed NVIDIA driver
+- GTX 1650 4 GB VRAM
+- 16 GB system RAM
+- Sulphur 2 distilled Q4_K_M GGUF, 48 paired video/audio transformer blocks
 
-## Configuration
-QWEN_MODEL_PATH, QWEN_MMPROJ_PATH, QWEN_GPU_LAYERS, QWEN_CONTEXT, QWEN_BATCH, QWEN_MAX_TOKENS, QWEN_TEMPERATURE, QWEN_TOP_P, QWEN_IMAGE_SCALE (default 0.60), QWEN_IMAGE_MAX_SIDE (default 768 pixels; caps the longest side after scaling), MAX_HISTORY_TURNS, MAX_UPLOAD_MB and PORT can be set as environment variables.
+Do not replace the user's existing PyTorch/CUDA environment or custom llama-cpp-python build as part of this project.
 
-For example in Windows CMD:
+## Asset defaults
 
-    set MAX_HISTORY_TURNS=20
-    set QWEN_MODEL_PATH=D:\models\Qwen3VL-4B-Instruct-Q4_K_M.gguf
-    set QWEN_MMPROJ_PATH=D:\models\mmproj-Qwen3VL-4B-Instruct-F16.gguf
-    python app.py
+- Transformer: `models/diffusion_models/sulphur-2-distilled-Q4_K_M.gguf`
+- Gemma: `models/clip/gemma-3-12b-it-Q3_K_S.gguf`
+- Connector: `models/clip/ltx-2.3-22b-distilled_embeddings_connectors.safetensors`
 
-## History policy
-MAX_HISTORY_TURNS=20 retains twenty user messages and their twenty assistant replies per conversation (40 rows). Before each model request, the app also estimates text-token usage and drops the oldest complete exchanges from the active prompt when needed, reserving context space for the answer and image processing. This active-prompt trimming does not change the saved history limit. When a new user message arrives, the database is pruned to the latest N user turns before the prompt is built; older rows and their image files are deleted. Conversations are independent; messages from another conversation are never sent to the model.
+Override paths with `SULPHUR_GGUF`, `GEMMA_GGUF`, and `LTX_CONNECTOR`.
 
-## Image policy
-PNG, JPEG, WebP and BMP are accepted. The upload is saved unchanged. Scalerack's Lanczos resampler creates an in-memory PNG at 60% of the original width and height before sending it to Qwen. Set QWEN_IMAGE_SCALE to change the scale (for example, 0.60 for 60%, or 1.0 to disable resizing). The original file is never overwritten; chat history and image previews continue to use the original upload.
+## Setup
 
-## Local security
-The server binds to 127.0.0.1. Chat database and image uploads are stored under data/, which is excluded from Git.
+Install Flask in the existing project environment if needed:
 
+```bash
+python -m pip install -r requirements.txt
+python app.py
+```
 
-## Response behavior
+Open http://127.0.0.1:5000.
 
-Qwen uses one non-streaming completion, and Flask returns one ordinary JSON response after generation finishes. The browser displays the complete answer at once. The Stop button cannot interrupt an in-progress model call.
+Run the CPU reference test:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+PyTorch is deliberately not pinned or reinstalled by requirements.txt. Install/retain the CUDA-enabled build already configured on the development machine.
+
+## Design constraints
+
+- Do not dequantize the complete transformer.
+- Do not pin the full GGUF in memory.
+- Keep base weights frozen; only LoRA parameters are trainable.
+- Stream one projection at a time where practical.
+- Backward must propagate input gradients through frozen quantized weights.
+- Use checkpoint/recompute across transformer blocks; do not retain all block activations.
+- Preserve paired video/audio semantics and exact LTX-2.3 conditioning/objective.
+- No ComfyUI dependency.
+- No copied or ported Xyntetik implementation. External projects are design references only; implement independently.
+
+See [TODO.md](TODO.md) and [dev_notes.md](dev_notes.md) before implementation work.
