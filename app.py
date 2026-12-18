@@ -236,12 +236,27 @@ def stop_generation(cid):
         event.set()
     return jsonify({"stopping": True})
 
+def _stream_text(value):
+    """Extract visible text from common OpenAI-compatible streaming content shapes."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(_stream_text(item) for item in value)
+    if isinstance(value, dict):
+        if isinstance(value.get("text"), str):
+            return value["text"]
+        if "content" in value:
+            return _stream_text(value["content"])
+    return ""
+
+
 def stream_generation(cid, rows, rolled_back=False):
     cancel_event = begin_generation(cid)
 
     def generate():
         answer_parts = []
         stream = None
+        first_chunk_shape = None
         try:
             with _model_lock:
                 llm = get_model()
@@ -255,9 +270,20 @@ def stream_generation(cid, rows, rolled_back=False):
                     for chunk in stream:
                         if cancel_event.is_set():
                             break
-                        delta = chunk.get("choices", [{}])[0].get("delta", {})
-                        piece = delta.get("content", "")
-                        if isinstance(piece, str) and piece:
+                        choice = (chunk.get("choices") or [{}])[0] or {}
+                        delta = choice.get("delta") or {}
+                        if first_chunk_shape is None:
+                            first_chunk_shape = {
+                                "chunk_keys": list(chunk.keys()),
+                                "choice_keys": list(choice.keys()),
+                                "delta_keys": list(delta.keys()) if isinstance(delta, dict) else [],
+                                "content_type": type(delta.get("content")).__name__ if isinstance(delta, dict) else type(delta).__name__,
+                                "finish_reason": choice.get("finish_reason"),
+                            }
+                        piece = _stream_text(delta.get("content")) if isinstance(delta, dict) else ""
+                        if not piece and isinstance(choice.get("text"), str):
+                            piece = choice["text"]
+                        if piece:
                             answer_parts.append(piece)
                             yield json.dumps({"type": "token", "text": piece}, ensure_ascii=False) + "\n"
                 finally:
@@ -267,7 +293,8 @@ def stream_generation(cid, rows, rolled_back=False):
 
             answer = "".join(answer_parts).strip()
             if not answer and not cancel_event.is_set():
-                raise RuntimeError("Model returned an empty response.")
+                app.logger.error("Qwen stream contained no text; first chunk structure: %s", first_chunk_shape)
+                raise RuntimeError("The model stream finished without any text. Check the logged chunk structure; no image or prompt data was logged.")
             assistant_id = None
             if answer:
                 with connect() as c:
