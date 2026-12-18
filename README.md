@@ -1,1 +1,51 @@
-Coming soon
+# Qwen Prompting Studio
+
+A local Flask chat interface for your existing Qwen3-VL GGUF model and custom llama-cpp-python build.
+
+## Features
+- Chat interface with multiple conversations, rename and delete.
+- SQLite persistence.
+- Configurable retention: the latest N user/assistant exchanges are retained. Older database rows and their uploaded images are actually deleted after a successful assistant reply.
+- Image attachments are passed through at their original dimensions and original bytes. No resizing, recompression, conversion, or EXIF rewriting.
+- One model instance remains loaded until the Flask process exits. Inference is serialized.
+- Prompt tutor behaviour for prompt structure, camera movement, subject motion and iterative improvement.
+
+## Install and run
+Use the Python environment where your existing custom llama-cpp-python build and Qwen25VLChatHandler already work.
+
+    python -m pip install Flask
+    python app.py
+
+Open http://127.0.0.1:5000
+
+Do not reinstall or replace your working llama-cpp-python build. requirements.txt is provided for reference; install Flask separately if needed.
+
+## Defaults
+- Model: Qwen3VL-4B-Instruct-Q4_K_M.gguf
+- mmproj: mmproj-Qwen3VL-4B-Instruct-F16.gguf
+- Handler: Qwen25VLChatHandler (no fallback)
+- GPU layers: 15
+- Context: 4096
+- Batch: 1024
+- History: 8 exchanges
+
+The default model paths are the local Windows paths from the existing setup. Override them with QWEN_MODEL_PATH and QWEN_MMPROJ_PATH if required.
+
+## Configuration
+QWEN_MODEL_PATH, QWEN_MMPROJ_PATH, QWEN_GPU_LAYERS, QWEN_CONTEXT, QWEN_BATCH, QWEN_MAX_TOKENS, QWEN_TEMPERATURE, QWEN_TOP_P, MAX_HISTORY_TURNS, MAX_UPLOAD_MB and PORT can be set as environment variables.
+
+For example in Windows CMD:
+
+    set MAX_HISTORY_TURNS=8
+    set QWEN_MODEL_PATH=D:\models\Qwen3VL-4B-Instruct-Q4_K_M.gguf
+    set QWEN_MMPROJ_PATH=D:\models\mmproj-Qwen3VL-4B-Instruct-F16.gguf
+    python app.py
+
+## History policy
+MAX_HISTORY_TURNS=8 retains eight user messages and their eight assistant replies per conversation (16 rows). When a new assistant reply is saved, older messages are deleted from SQLite and any image files attached to those messages are deleted too. Conversations are independent; messages from another conversation are never sent to the model.
+
+## Image policy
+PNG, JPEG, WebP and BMP are accepted. The upload is saved unchanged and sent to Qwen as a data URL. There is no image processing or resizing step.
+
+## Local security
+The server binds to 127.0.0.1. Chat database and image uploads are stored under data/, which is excluded from Git.
