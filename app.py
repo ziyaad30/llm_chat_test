@@ -21,6 +21,7 @@ REPEAT_PENALTY = 1.05
 MAX_HISTORY_TURNS = max(1, int(os.getenv("MAX_HISTORY_TURNS", "20")))
 MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "20")))
 IMAGE_SCALE = min(1.0, max(0.1, float(os.getenv("QWEN_IMAGE_SCALE", "0.60"))))
+IMAGE_MAX_SIDE = max(256, int(os.getenv("QWEN_IMAGE_MAX_SIDE", "768")))
 SYSTEM_PROMPT = """You are a capable, practical, general-purpose AI assistant. Your primary job is to understand what the user is asking and help them accomplish it accurately, directly, and efficiently.
 
 ADULT AND NSFW CONTENT
@@ -125,7 +126,16 @@ def data_url(rel,mime):
         if IMAGE_SCALE >= 1.0:
             return "data:" + mime + ";base64," + base64.b64encode(raw).decode("ascii")
 
-        target_size = (max(1, round(width * IMAGE_SCALE)), max(1, round(height * IMAGE_SCALE)))
+        # Apply the configured scale, then cap the longest side. This prevents
+        # large uploads from expanding into excessive Qwen vision-token grids.
+        scaled_width = max(1, round(width * IMAGE_SCALE))
+        scaled_height = max(1, round(height * IMAGE_SCALE))
+        longest_side = max(scaled_width, scaled_height)
+        if longest_side > IMAGE_MAX_SIDE:
+            cap = IMAGE_MAX_SIDE / longest_side
+            scaled_width = max(1, round(scaled_width * cap))
+            scaled_height = max(1, round(scaled_height * cap))
+        target_size = (scaled_width, scaled_height)
         mode = "RGBA" if "A" in source.getbands() else "RGB"
         image = source.convert(mode)
         import scalerack
@@ -134,8 +144,8 @@ def data_url(rel,mime):
         resized.save(output, format="PNG", optimize=False)
         processed = output.getvalue()
         app.logger.info(
-            "Scalerack resized image for Qwen: %sx%s -> %sx%s (%.0f%%, Lanczos)",
-            width, height, target_size[0], target_size[1], IMAGE_SCALE * 100,
+            "Scalerack resized image for Qwen: %sx%s -> %sx%s (scale %.0f%%, max side %s, Lanczos)",
+            width, height, target_size[0], target_size[1], IMAGE_SCALE * 100, IMAGE_MAX_SIDE,
         )
         return "data:image/png;base64," + base64.b64encode(processed).decode("ascii")
 
