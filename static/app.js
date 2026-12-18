@@ -2,7 +2,32 @@ const $=id=>document.getElementById(id);let activeId=null,selectedImage=null,sel
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function format(s){let x=esc(s);x=x.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\*(.*?)\*/g,'<em>$1</em>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/^### (.+)$/gm,'<h3>$1</h3>').replace(/^## (.+)$/gm,'<h2>$1</h2>').replace(/^# (.+)$/gm,'<h2>$1</h2>').replace(/^- (.+)$/gm,'• $1');return x.split(/\n{2,}/).map(p=>p.startsWith('<h')?p:'<p>'+p.replace(/\n/g,'<br>')+'</p>').join('');}
 function addMessage(role,text,imageUrl=null,messageId=null){const el=document.createElement('div');el.className='message '+role;el.dataset.messageId=messageId||'';el.innerHTML='<div class="avatar">'+(role==='assistant'?'Q':'YOU')+'</div><div class="bubble"><div class="message-content">'+format(text)+'</div>'+(imageUrl?'<img class="chat-image" alt="Attached image">':'')+(role==='user'&&messageId?'<div class="message-tools"><button class="edit-message" type="button">Edit & regenerate</button></div>':'')+'</div>';if(imageUrl)el.querySelector('.chat-image').src=imageUrl;if(role==='user'&&messageId)el.querySelector('.edit-message').onclick=()=>beginEdit(el,text);$('messages').appendChild(el);$('chat-scroll').scrollTop=$('chat-scroll').scrollHeight;}
-function beginEdit(el,original){if(busy||el.querySelector('.edit-area'))return;const box=el.querySelector('.bubble');box.querySelector('.message-content').classList.add('hidden');const tools=box.querySelector('.message-tools');if(tools)tools.classList.add('hidden');const area=document.createElement('textarea');area.className='edit-area';area.value=original;const actions=document.createElement('div');actions.className='edit-actions';const save=document.createElement('button');save.textContent='Save & regenerate';save.className='edit-save';const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.className='edit-cancel';actions.append(save,cancel);box.append(area,actions);area.focus();area.setSelectionRange(area.value.length,area.value.length);cancel.onclick=()=>{area.remove();actions.remove();box.querySelector('.message-content').classList.remove('hidden');if(tools)tools.classList.remove('hidden');};save.onclick=async()=>{const content=area.value.trim();if(!content){alert('Message cannot be empty.');return;}if(!confirm('Editing this message will permanently delete all later messages in this conversation and regenerate the reply. Continue?'))return;save.disabled=true;cancel.disabled=true;setBusy(true);try{await api('/api/messages/'+el.dataset.messageId+'/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content})});await openChat(activeId);}catch(e){if(e.rolled_back){await openChat(activeId);}alert(e.message);}finally{setBusy(false);}};}
+function beginEdit(el,original){
+ if(busy||el.querySelector('.edit-area'))return;
+ const box=el.querySelector('.bubble');
+ box.querySelector('.message-content').classList.add('hidden');
+ const tools=box.querySelector('.message-tools');
+ if(tools)tools.classList.add('hidden');
+ const area=document.createElement('textarea');area.className='edit-area';area.value=original;
+ const actions=document.createElement('div');actions.className='edit-actions';
+ const save=document.createElement('button');save.textContent='Save & regenerate';save.className='edit-save';
+ const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.className='edit-cancel';
+ actions.append(save,cancel);box.append(area,actions);area.focus();area.setSelectionRange(area.value.length,area.value.length);
+ cancel.onclick=()=>{area.remove();actions.remove();box.querySelector('.message-content').classList.remove('hidden');if(tools)tools.classList.remove('hidden');};
+ save.onclick=async()=>{
+  const content=area.value.trim();if(!content){alert('Message cannot be empty.');return;}
+  if(!confirm('Editing this message will permanently delete all later messages in this conversation and regenerate the reply. Continue?'))return;
+  save.disabled=true;cancel.disabled=true;
+  // Optimistically roll back the visible conversation immediately.
+  let next=el.nextElementSibling;while(next){const remove=next;next=next.nextElementSibling;remove.remove();}
+  const messageContent=box.querySelector('.message-content');messageContent.innerHTML=format(content);messageContent.classList.remove('hidden');
+  area.remove();actions.remove();if(tools)tools.classList.remove('hidden');
+  setBusy(true);
+  try{await api('/api/messages/'+el.dataset.messageId+'/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content})});await openChat(activeId);}
+  catch(e){try{await openChat(activeId);}catch(reloadError){console.error('Could not reload conversation after edit failure:',reloadError);}alert(e.message);}
+  finally{setBusy(false);}
+ };
+}
 function setBusy(v){busy=v;$('send-button').disabled=v;$('message-input').disabled=v;$('thinking').classList.toggle('hidden',!v);}
 async function api(url,opt={}){const r=await fetch(url,opt);const d=await r.json();if(!r.ok){const e=new Error(d.error||'Request failed');Object.assign(e,d);throw e;}return d;}
 async function refresh(){const rows=await api('/api/conversations');$('conversation-list').innerHTML='';rows.forEach(c=>{const b=document.createElement('button');b.className='conversation-item'+(c.id===activeId?' active':'');b.innerHTML='<span class="conv-title">'+esc(c.title)+'</span>';b.title=c.title;b.onclick=()=>openChat(c.id);$('conversation-list').appendChild(b);});return rows;}
