@@ -241,18 +241,27 @@ def edit_message(mid):
             with _model_lock:
                 llm=get_model()
                 prompt_messages=cap_prompt_history(llm,model_messages(rows))
-                result=llm.create_chat_completion(
+                stream = llm.create_chat_completion(
                     messages=prompt_messages,max_tokens=MAX_TOKENS,
                     temperature=TEMPERATURE,top_p=TOP_P,
-                    repeat_penalty=REPEAT_PENALTY,
-                    stopping_criteria=[lambda tokens, logits: cancel_event.is_set()]
+                    repeat_penalty=REPEAT_PENALTY,stream=True
                 )
+                answer_parts = []
+                try:
+                    for chunk in stream:
+                        if cancel_event.is_set():
+                            break
+                        delta = chunk.get("choices", [{}])[0].get("delta", {})
+                        piece = delta.get("content", "")
+                        if isinstance(piece, str) and piece:
+                            answer_parts.append(piece)
+                finally:
+                    close_stream = getattr(stream, "close", None)
+                    if close_stream:
+                        close_stream()
+                answer = "".join(answer_parts).strip()
         finally:
             end_generation(cid, cancel_event)
-        answer=result["choices"][0]["message"]["content"]
-        if isinstance(answer,list):
-            answer="\n".join(p.get("text","") for p in answer if isinstance(p,dict))
-        answer=str(answer or "").strip()
         if not answer and not cancel_event.is_set():
             raise RuntimeError("Model returned an empty response.")
         with connect() as c:
@@ -294,17 +303,27 @@ def chat():
             with _model_lock:
                 llm=get_model()
                 prompt_messages=cap_prompt_history(llm,model_messages(rows))
-                result=llm.create_chat_completion(
+                stream = llm.create_chat_completion(
                     messages=prompt_messages,max_tokens=MAX_TOKENS,
                     temperature=TEMPERATURE,top_p=TOP_P,
-                    repeat_penalty=REPEAT_PENALTY,
-                    stopping_criteria=[lambda tokens, logits: cancel_event.is_set()]
+                    repeat_penalty=REPEAT_PENALTY,stream=True
                 )
+                answer_parts = []
+                try:
+                    for chunk in stream:
+                        if cancel_event.is_set():
+                            break
+                        delta = chunk.get("choices", [{}])[0].get("delta", {})
+                        piece = delta.get("content", "")
+                        if isinstance(piece, str) and piece:
+                            answer_parts.append(piece)
+                finally:
+                    close_stream = getattr(stream, "close", None)
+                    if close_stream:
+                        close_stream()
+                answer = "".join(answer_parts).strip()
         finally:
             end_generation(cid, cancel_event)
-        answer=result["choices"][0]["message"]["content"]
-        if isinstance(answer,list): answer="\n".join(p.get("text","") for p in answer if isinstance(p,dict))
-        answer=str(answer or "").strip()
         if not answer and not cancel_event.is_set(): raise RuntimeError("Model returned an empty response.")
         with connect() as c:
             c.execute("INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",(cid,"assistant",answer,now()))
