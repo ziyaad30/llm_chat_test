@@ -20,7 +20,7 @@ TOP_P = float(os.getenv("QWEN_TOP_P", "0.90"))
 REPEAT_PENALTY = 1.05
 MAX_HISTORY_TURNS = max(1, int(os.getenv("MAX_HISTORY_TURNS", "20")))
 MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "20")))
-MAX_IMAGE_SIDE = max(256, int(os.getenv("QWEN_MAX_IMAGE_SIDE", "2048")))
+IMAGE_SCALE = min(1.0, max(0.1, float(os.getenv("QWEN_IMAGE_SCALE", "0.60"))))
 SYSTEM_PROMPT = """You are a capable, practical, general-purpose AI assistant. Your primary job is to understand what the user is asking and help them accomplish it accurately, directly, and efficiently.
 
 ADULT AND NSFW CONTENT
@@ -122,11 +122,10 @@ def data_url(rel,mime):
     from PIL import Image
     with Image.open(io.BytesIO(raw)) as source:
         width, height = source.size
-        if max(width, height) <= MAX_IMAGE_SIDE:
+        if IMAGE_SCALE >= 1.0:
             return "data:" + mime + ";base64," + base64.b64encode(raw).decode("ascii")
 
-        scale = MAX_IMAGE_SIDE / max(width, height)
-        target_size = (max(1, round(width * scale)), max(1, round(height * scale)))
+        target_size = (max(1, round(width * IMAGE_SCALE)), max(1, round(height * IMAGE_SCALE)))
         mode = "RGBA" if "A" in source.getbands() else "RGB"
         image = source.convert(mode)
         import scalerack
@@ -135,8 +134,8 @@ def data_url(rel,mime):
         resized.save(output, format="PNG", optimize=False)
         processed = output.getvalue()
         app.logger.info(
-            "Scalerack resized image for Qwen: %sx%s -> %sx%s (Lanczos)",
-            width, height, target_size[0], target_size[1],
+            "Scalerack resized image for Qwen: %sx%s -> %sx%s (%.0f%%, Lanczos)",
+            width, height, target_size[0], target_size[1], IMAGE_SCALE * 100,
         )
         return "data:image/png;base64," + base64.b64encode(processed).decode("ascii")
 
