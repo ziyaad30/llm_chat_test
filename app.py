@@ -174,6 +174,73 @@ def delete_conversation(cid):
         except OSError: pass
     return jsonify({"ok":True})
 
+@app.post("/api/messages/<int:mid>/edit")
+def edit_message(mid):
+    payload=request.get_json(silent=True) or {}
+    content=str(payload.get("content","")).strip()
+    if not content:
+        return jsonify({"error":"The edited message cannot be empty."}),400
+
+    # Roll back this conversation from the edited user message onward.
+    with connect() as c:
+        target=c.execute(
+            "SELECT id,conversation_id,role FROM messages WHERE id=?",(mid,)
+        ).fetchone()
+        if target is None:
+            return jsonify({"error":"Message not found."}),404
+        if target["role"]!="user":
+            return jsonify({"error":"Only user messages can be edited."}),400
+        cid=target["conversation_id"]
+        discarded=c.execute(
+            "SELECT image_path FROM messages WHERE conversation_id=? AND id>? AND image_path IS NOT NULL",
+            (cid,mid)
+        ).fetchall()
+        c.execute("DELETE FROM messages WHERE conversation_id=? AND id>?",(cid,mid))
+        c.execute("UPDATE messages SET content=? WHERE id=?",(content,mid))
+        c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
+        trim_history(c,cid)
+
+    for row in discarded:
+        try:
+            (ROOT/row["image_path"]).unlink(missing_ok=True)
+        except OSError:
+            app.logger.warning("Could not remove rolled-back image: %s",row["image_path"])
+
+    try:
+        with connect() as c:
+            rows=c.execute(
+                "SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)
+            ).fetchall()
+        with _model_lock:
+            llm=get_model()
+            prompt_messages=cap_prompt_history(llm,model_messages(rows))
+            result=llm.create_chat_completion(
+                messages=prompt_messages,max_tokens=MAX_TOKENS,
+                temperature=TEMPERATURE,top_p=TOP_P,
+                repeat_penalty=REPEAT_PENALTY
+            )
+        answer=result["choices"][0]["message"]["content"]
+        if isinstance(answer,list):
+            answer="\\n".join(p.get("text","") for p in answer if isinstance(p,dict))
+        answer=str(answer or "").strip()
+        if not answer:
+            raise RuntimeError("Model returned an empty response.")
+        with connect() as c:
+            cur=c.execute(
+                "INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",
+                (cid,"assistant",answer,now())
+            )
+            assistant_id=cur.lastrowid
+            trim_history(c,cid)
+            c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
+        return jsonify({"reply":answer,"assistant_message_id":assistant_id,"rolled_back":True})
+    except Exception as e:
+        app.logger.exception("Qwen edit/regeneration failed")
+        return jsonify({
+            "error":"The message was edited and later history was rolled back, but regeneration failed: "+str(e),
+            "rolled_back":True
+        }),500
+
 @app.post("/api/chat")
 def chat():
     cid=request.form.get("conversation_id","").strip(); prompt=request.form.get("message","").strip(); upload=request.files.get("image")
