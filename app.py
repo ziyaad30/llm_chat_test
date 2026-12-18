@@ -1,0 +1,163 @@
+from __future__ import annotations
+import base64, mimetypes, sqlite3, threading, uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from flask import Flask, jsonify, render_template, request
+
+# Read README.md before modifying this project.
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "data"
+UPLOADS = DATA / "uploads"
+DB_PATH = DATA / "chat_history.sqlite3"
+MODEL_PATH = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\text_encoders\Qwen3VL-4B-Instruct-Q4_K_M.gguf")
+MMPROJ_PATH = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\clip_vision\mmproj-Qwen3VL-4B-Instruct-F16.gguf")
+N_CTX, N_GPU_LAYERS, N_BATCH = 4096, 15, 1024
+MAX_TOKENS, TEMPERATURE, TOP_P, REPEAT_PENALTY = 1200, 0.35, 0.90, 1.05
+MAX_HISTORY_TURNS = 8
+MAX_UPLOAD_MB = 20
+SYSTEM_PROMPT = """You are a patient, practical prompting tutor. Help the user learn effective prompting through conversation. Preserve the user's intent. When reviewing a prompt, explain what works, identify important ambiguities, offer a revised version when useful, and explain why you changed it. Do not silently add constraints or change the subject. Teach visual prompting, scene structure, subject/action descriptions, camera framing and movement, lighting, timing, and continuity when relevant. Distinguish prompt influence from model limitations. Answer general questions normally; do not force every answer into a rewrite. Be specific, readable, and concise."""
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
+DATA.mkdir(exist_ok=True); UPLOADS.mkdir(exist_ok=True)
+_model = None
+_model_lock = threading.Lock()
+_load_lock = threading.Lock()
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+def connect():
+    c = sqlite3.connect(DB_PATH, timeout=30); c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON"); return c
+
+def init_db():
+    with connect() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,title TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)")
+        c.execute("CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT,conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,role TEXT NOT NULL,content TEXT NOT NULL,image_path TEXT,image_mime TEXT,created_at TEXT NOT NULL)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_messages ON messages(conversation_id,id)")
+
+def get_model():
+    global _model
+    if _model is not None: return _model
+    with _load_lock:
+        if _model is None:
+            if not MODEL_PATH.is_file(): raise FileNotFoundError(f"Model not found: {MODEL_PATH}")
+            if not MMPROJ_PATH.is_file(): raise FileNotFoundError(f"Projector not found: {MMPROJ_PATH}")
+            from llama_cpp import Llama
+            from llama_cpp.llama_chat_format import Qwen25VLChatHandler
+            handler = Qwen25VLChatHandler(clip_model_path=str(MMPROJ_PATH), verbose=False)
+            _model = Llama(model_path=str(MODEL_PATH), chat_handler=handler,
+                n_gpu_layers=N_GPU_LAYERS, n_ctx=N_CTX, n_batch=N_BATCH, seed=42, verbose=False)
+    return _model
+
+def exists(cid):
+    with connect() as c: return c.execute("SELECT 1 FROM conversations WHERE id=?",(cid,)).fetchone() is not None
+
+def save_image(file, cid):
+    mime=(file.mimetype or "").lower()
+    if mime not in {"image/jpeg","image/png","image/webp","image/gif","image/bmp"}: raise ValueError("Use JPG, PNG, WEBP, GIF, or BMP.")
+    raw=file.read()
+    if not raw: raise ValueError("The image is empty.")
+    if len(raw)>MAX_UPLOAD_MB*1024*1024: raise ValueError(f"Image exceeds {MAX_UPLOAD_MB} MB.")
+    # Preserve uploaded bytes exactly: no resize, recompression, or EXIF transform.
+    name=f"{cid}_{uuid.uuid4().hex}{mimetypes.guess_extension(mime) or '.img'}"
+    path=UPLOADS/name; path.write_bytes(raw)
+    return str(path.relative_to(ROOT)),mime
+
+def data_url(rel,mime):
+    return "data:"+mime+";base64,"+base64.b64encode((ROOT/rel).read_bytes()).decode("ascii")
+
+def trim_history(c,cid):
+    rows=c.execute("SELECT id,role FROM messages WHERE conversation_id=? ORDER BY id DESC",(cid,)).fetchall()
+    turns=0; keep=[]
+    for row in rows:
+        if row["role"]=="user": turns+=1
+        if turns<=MAX_HISTORY_TURNS: keep.append(row["id"])
+    if keep:
+        marks=",".join("?" for _ in keep)
+        c.execute(f"DELETE FROM messages WHERE conversation_id=? AND id NOT IN ({marks})",(cid,*keep))
+    else: c.execute("DELETE FROM messages WHERE conversation_id=?",(cid,))
+
+def model_messages(rows):
+    out=[{"role":"system","content":SYSTEM_PROMPT}]
+    for r in rows:
+        if r["role"]=="user" and r["image_path"]:
+            parts=[]
+            if r["content"].strip(): parts.append({"type":"text","text":r["content"]})
+            parts.append({"type":"image_url","image_url":{"url":data_url(r["image_path"],r["image_mime"])}})
+            out.append({"role":"user","content":parts})
+        else: out.append({"role":r["role"],"content":r["content"]})
+    return out
+
+@app.get("/")
+def index(): return render_template("index.html",max_history=MAX_HISTORY_TURNS)
+
+@app.get("/api/conversations")
+def conversations():
+    with connect() as c:
+        rows=c.execute("SELECT c.id,c.title,c.updated_at,COUNT(m.id) message_count FROM conversations c LEFT JOIN messages m ON m.conversation_id=c.id GROUP BY c.id ORDER BY c.updated_at DESC").fetchall()
+    return jsonify([dict(x) for x in rows])
+
+@app.post("/api/conversations")
+def new_conversation():
+    cid=uuid.uuid4().hex; t=now()
+    with connect() as c: c.execute("INSERT INTO conversations VALUES(?,?,?,?)",(cid,"New conversation",t,t))
+    return jsonify({"id":cid})
+
+@app.get("/api/conversations/<cid>/messages")
+def messages(cid):
+    if not exists(cid): return jsonify({"error":"Conversation not found."}),404
+    with connect() as c: rows=c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)).fetchall()
+    return jsonify([{"id":r["id"],"role":r["role"],"content":r["content"],"has_image":bool(r["image_path"])} for r in rows])
+
+@app.delete("/api/conversations/<cid>")
+def delete_conversation(cid):
+    with connect() as c:
+        paths=c.execute("SELECT image_path FROM messages WHERE conversation_id=? AND image_path IS NOT NULL",(cid,)).fetchall()
+        c.execute("DELETE FROM conversations WHERE id=?",(cid,))
+    for r in paths:
+        try: (ROOT/r["image_path"]).unlink(missing_ok=True)
+        except OSError: pass
+    return jsonify({"ok":True})
+
+@app.post("/api/chat")
+def chat():
+    cid=request.form.get("conversation_id","").strip(); prompt=request.form.get("message","").strip(); upload=request.files.get("image")
+    if not cid or not exists(cid): return jsonify({"error":"Create or select a conversation first."}),400
+    if not prompt and (not upload or not upload.filename): return jsonify({"error":"Enter a message or attach an image."}),400
+    image_path=image_mime=None
+    if upload and upload.filename:
+        try: image_path,image_mime=save_image(upload,cid)
+        except ValueError as e: return jsonify({"error":str(e)}),400
+    with connect() as c:
+        c.execute("INSERT INTO messages(conversation_id,role,content,image_path,image_mime,created_at) VALUES(?,?,?,?,?,?)",(cid,"user",prompt,image_path,image_mime,now()))
+        count=c.execute("SELECT COUNT(*) FROM messages WHERE conversation_id=? AND role='user'",(cid,)).fetchone()[0]
+        if count==1 and prompt: c.execute("UPDATE conversations SET title=? WHERE id=?",(prompt.replace("\n"," ")[:48],cid))
+        c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
+    try:
+        with connect() as c: rows=c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)).fetchall()
+        with _model_lock:
+            result=get_model().create_chat_completion(messages=model_messages(rows),max_tokens=MAX_TOKENS,temperature=TEMPERATURE,top_p=TOP_P,repeat_penalty=REPEAT_PENALTY)
+        answer=result["choices"][0]["message"]["content"]
+        if isinstance(answer,list): answer="\n".join(p.get("text","") for p in answer if isinstance(p,dict))
+        answer=str(answer or "").strip()
+        if not answer: raise RuntimeError("Model returned an empty response.")
+        with connect() as c:
+            c.execute("INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",(cid,"assistant",answer,now()))
+            trim_history(c,cid); c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
+        return jsonify({"reply":answer})
+    except Exception as e:
+        app.logger.exception("Qwen chat failed")
+        return jsonify({"error":"Generation failed: "+str(e)}),500
+
+@app.get("/api/status")
+def status(): return jsonify({"model_loaded":_model is not None,"history_turn_limit":MAX_HISTORY_TURNS})
+
+@app.errorhandler(413)
+def too_large(_): return jsonify({"error":f"Upload exceeds {MAX_UPLOAD_MB} MB."}),413
+
+if __name__=="__main__":
+    init_db()
+    print(f"Qwen Prompting Studio · rolling history: {MAX_HISTORY_TURNS} exchanges")
+    print("Model loads on first message and remains loaded until shutdown.")
+    app.run(host="127.0.0.1",port=5000,debug=False,threaded=True)
