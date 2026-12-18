@@ -170,6 +170,8 @@ def chat():
         count=c.execute("SELECT COUNT(*) FROM messages WHERE conversation_id=? AND role='user'",(cid,)).fetchone()[0]
         if count==1 and prompt: c.execute("UPDATE conversations SET title=? WHERE id=?",(prompt.replace("\n"," ")[:48],cid))
         c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
+        # Enforce the configured history cap before constructing the model prompt.
+        trim_history(c,cid)
     try:
         with connect() as c: rows=c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)).fetchall()
         with _model_lock:
