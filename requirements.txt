@@ -1,1 +1,2 @@
-Flask>=3.0,<4.0
+# Intentionally no pinned dependencies.
+# Use the existing CUDA-enabled PyTorch environment; do not let pip replace it.
