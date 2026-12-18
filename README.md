@@ -21,7 +21,7 @@ Open http://127.0.0.1:5000
 Do not reinstall or replace your working llama-cpp-python build. requirements.txt is provided for reference; install Flask separately if needed.
 
 ## Defaults
-- Model: Qwen3VL-4B-Instruct-Q4_K_M.gguf
+- Model: Qwen3-VL-4B-Instruct-Uncensored-abliterated.Q8_0.gguf
 - mmproj: mmproj-Qwen3VL-4B-Instruct-F16.gguf
 - Handler: Qwen25VLChatHandler (no fallback)
 - GPU layers: 15
