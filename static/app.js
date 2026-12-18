@@ -33,31 +33,11 @@ function setBusy(v){busy=v;$('send-button').classList.toggle('hidden',v);$('stop
 async function api(url,opt={}){const r=await fetch(url,opt);const d=await r.json();if(!r.ok){const e=new Error(d.error||'Request failed');Object.assign(e,d);throw e;}return d;}
 async function streamApi(url,opt,assistantElement){
  const response=await fetch(url,opt);
- if(!response.ok){let detail={};try{detail=await response.json();}catch{}const error=new Error(detail.error||('Request failed ('+response.status+')'));Object.assign(error,detail);throw error;}
- if(!response.body)throw new Error('This browser does not support response streaming.');
- const reader=response.body.getReader(),decoder=new TextDecoder();let pending='',answer='',result={};
+ let result={};
+ try{result=await response.json();}catch{throw new Error('The server returned an invalid response.');}
+ if(!response.ok){const error=new Error(result.error||('Request failed ('+response.status+')'));Object.assign(error,result);throw error;}
  const content=assistantElement.querySelector('.message-content');
- try{
-  while(true){
-   const part=await reader.read();if(part.done)break;
-   pending+=decoder.decode(part.value,{stream:true});
-   const lines=pending.split('\n');pending=lines.pop();
-   for(const line of lines){
-    if(!line.trim())continue;
-    const event=JSON.parse(line);
-    if(event.type==='token'){answer+=event.text;content.innerHTML=format(answer);$('chat-scroll').scrollTop=$('chat-scroll').scrollHeight;}
-    else if(event.type==='done')result=event;
-    else if(event.type==='error')throw new Error(event.error||'Generation failed.');
-   }
-  }
-  pending+=decoder.decode();
-  if(pending.trim()){
-   const event=JSON.parse(pending);
-   if(event.type==='done')result=event;
-   else if(event.type==='error')throw new Error(event.error||'Generation failed.');
-   else if(event.type==='token'){answer+=event.text;content.innerHTML=format(answer);}
-  }
- }catch(error){try{await reader.cancel();}catch{}throw error;}
+ if(result.reply){content.innerHTML=format(result.reply);$('chat-scroll').scrollTop=$('chat-scroll').scrollHeight;}
  return result;
 }
 async function refresh(){const rows=await api('/api/conversations');$('conversation-list').innerHTML='';rows.forEach(c=>{const b=document.createElement('button');b.className='conversation-item'+(c.id===activeId?' active':'');b.innerHTML='<span class="conv-title">'+esc(c.title)+'</span>';b.title=c.title;b.onclick=()=>openChat(c.id);$('conversation-list').appendChild(b);});return rows;}
