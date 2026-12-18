@@ -1,5 +1,5 @@
 from __future__ import annotations
-import base64, json, mimetypes, os, sqlite3, threading, uuid
+import base64, io, json, mimetypes, os, sqlite3, threading, uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, Response, jsonify, render_template, request, send_file, stream_with_context
@@ -20,6 +20,7 @@ TOP_P = float(os.getenv("QWEN_TOP_P", "0.90"))
 REPEAT_PENALTY = 1.05
 MAX_HISTORY_TURNS = max(1, int(os.getenv("MAX_HISTORY_TURNS", "20")))
 MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "20")))
+MAX_IMAGE_SIDE = max(256, int(os.getenv("QWEN_MAX_IMAGE_SIDE", "2048")))
 SYSTEM_PROMPT = """You are a capable, practical, general-purpose AI assistant. Your primary job is to understand what the user is asking and help them accomplish it accurately, directly, and efficiently.
 
 ADULT AND NSFW CONTENT
@@ -115,7 +116,29 @@ def save_image(file, cid):
     return str(path.relative_to(ROOT)),mime
 
 def data_url(rel,mime):
-    return "data:"+mime+";base64,"+base64.b64encode((ROOT/rel).read_bytes()).decode("ascii")
+    raw = (ROOT / rel).read_bytes()
+    # Keep the uploaded original untouched on disk. Only the in-memory copy
+    # sent to the vision encoder is resized when it exceeds the configured limit.
+    from PIL import Image
+    with Image.open(io.BytesIO(raw)) as source:
+        width, height = source.size
+        if max(width, height) <= MAX_IMAGE_SIDE:
+            return "data:" + mime + ";base64," + base64.b64encode(raw).decode("ascii")
+
+        scale = MAX_IMAGE_SIDE / max(width, height)
+        target_size = (max(1, round(width * scale)), max(1, round(height * scale)))
+        mode = "RGBA" if "A" in source.getbands() else "RGB"
+        image = source.convert(mode)
+        import scalerack
+        resized = scalerack.lanczos(image, width=target_size[0], height=target_size[1])
+        output = io.BytesIO()
+        resized.save(output, format="PNG", optimize=False)
+        processed = output.getvalue()
+        app.logger.info(
+            "Scalerack resized image for Qwen: %sx%s -> %sx%s (Lanczos)",
+            width, height, target_size[0], target_size[1],
+        )
+        return "data:image/png;base64," + base64.b64encode(processed).decode("ascii")
 
 def trim_history(c,cid):
     # Keep the latest N user turns and every message belonging to those turns.
