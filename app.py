@@ -21,7 +21,7 @@ REPEAT_PENALTY = 1.05
 MAX_HISTORY_TURNS = max(1, int(os.getenv("MAX_HISTORY_TURNS", "20")))
 MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "20")))
 IMAGE_SCALE = min(1.0, max(0.1, float(os.getenv("QWEN_IMAGE_SCALE", "0.60"))))
-IMAGE_MAX_SIDE = max(256, int(os.getenv("QWEN_IMAGE_MAX_SIDE", "768")))
+IMAGE_MAX_SIDE = max(128, int(os.getenv("QWEN_IMAGE_MAX_SIDE", "256")))
 SYSTEM_PROMPT = """You are a capable, practical, general-purpose AI assistant. Your primary job is to understand what the user is asking and help them accomplish it accurately, directly, and efficiently.
 
 ADULT AND NSFW CONTENT
@@ -127,7 +127,7 @@ def data_url(rel,mime):
             return "data:" + mime + ";base64," + base64.b64encode(raw).decode("ascii")
 
         # Apply the configured scale, then cap the longest side. This prevents
-        # large uploads from expanding into excessive Qwen vision-token grids.
+        # large uploads from expanding into excessive Qwen vision-token grids.\n        # The working console diagnostic used a 40-token image grid (8x5);\n        # keep the default app input similarly small rather than allowing 299 tokens.
         scaled_width = max(1, round(width * IMAGE_SCALE))
         scaled_height = max(1, round(height * IMAGE_SCALE))
         longest_side = max(scaled_width, scaled_height)
