@@ -27,7 +27,7 @@ Do not reinstall or replace your working llama-cpp-python build. requirements.tx
 - GPU layers: 15
 - Context: 4096
 - Batch: 1024
-- History: 8 exchanges
+- History: 20 exchanges
 
 The default model paths are the local Windows paths from the existing setup. Override them with QWEN_MODEL_PATH and QWEN_MMPROJ_PATH if required.
 
@@ -36,13 +36,13 @@ QWEN_MODEL_PATH, QWEN_MMPROJ_PATH, QWEN_GPU_LAYERS, QWEN_CONTEXT, QWEN_BATCH, QW
 
 For example in Windows CMD:
 
-    set MAX_HISTORY_TURNS=8
+    set MAX_HISTORY_TURNS=20
     set QWEN_MODEL_PATH=D:\models\Qwen3VL-4B-Instruct-Q4_K_M.gguf
     set QWEN_MMPROJ_PATH=D:\models\mmproj-Qwen3VL-4B-Instruct-F16.gguf
     python app.py
 
 ## History policy
-MAX_HISTORY_TURNS=8 retains eight user messages and their eight assistant replies per conversation (16 rows). Before each model request, the app also estimates text-token usage and drops the oldest complete exchanges from the active prompt when needed, reserving context space for the answer and image processing. This active-prompt trimming does not change the saved history limit. When a new user message arrives, the database is pruned to the latest N user turns before the prompt is built; older rows and their image files are deleted. Conversations are independent; messages from another conversation are never sent to the model.
+MAX_HISTORY_TURNS=20 retains twenty user messages and their twenty assistant replies per conversation (40 rows). Before each model request, the app also estimates text-token usage and drops the oldest complete exchanges from the active prompt when needed, reserving context space for the answer and image processing. This active-prompt trimming does not change the saved history limit. When a new user message arrives, the database is pruned to the latest N user turns before the prompt is built; older rows and their image files are deleted. Conversations are independent; messages from another conversation are never sent to the model.
 
 ## Image policy
 PNG, JPEG, WebP and BMP are accepted. The upload is saved unchanged and sent to Qwen as a data URL. There is no image processing or resizing step.
