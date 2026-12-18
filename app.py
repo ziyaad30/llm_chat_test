@@ -99,6 +99,26 @@ def model_messages(rows):
         else: out.append({"role":r["role"],"content":r["content"]})
     return out
 
+def cap_prompt_history(llm,messages):
+    # Keep recent complete exchanges within a conservative text-token budget.
+    # Image token usage is model/image dependent; reserve additional space for it.
+    budget=max(512,N_CTX-MAX_TOKENS-1024)
+    def token_count(message):
+        content=message["content"]
+        if isinstance(content,str):
+            text=content; image_reserve=0
+        else:
+            text=" ".join(part.get("text","") for part in content if part.get("type")=="text")
+            image_reserve=768*sum(1 for part in content if part.get("type")=="image_url")
+        return len(llm.tokenize(text.encode("utf-8"),add_bos=False))+image_reserve+12
+    kept=list(messages)
+    while len(kept)>2 and sum(token_count(m) for m in kept)>budget:
+        # Remove the oldest user message and its following assistant reply, if present.
+        if kept[1]["role"]!="user": break
+        del kept[1]
+        if len(kept)>2 and kept[1]["role"]=="assistant": del kept[1]
+    return kept
+
 @app.get("/")
 def index(): return render_template("index.html",max_history=MAX_HISTORY_TURNS)
 
@@ -175,7 +195,9 @@ def chat():
     try:
         with connect() as c: rows=c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)).fetchall()
         with _model_lock:
-            result=get_model().create_chat_completion(messages=model_messages(rows),max_tokens=MAX_TOKENS,temperature=TEMPERATURE,top_p=TOP_P,repeat_penalty=REPEAT_PENALTY)
+            llm=get_model()
+            prompt_messages=cap_prompt_history(llm,model_messages(rows))
+            result=llm.create_chat_completion(messages=prompt_messages,max_tokens=MAX_TOKENS,temperature=TEMPERATURE,top_p=TOP_P,repeat_penalty=REPEAT_PENALTY)
         answer=result["choices"][0]["message"]["content"]
         if isinstance(answer,list): answer="\n".join(p.get("text","") for p in answer if isinstance(p,dict))
         answer=str(answer or "").strip()
