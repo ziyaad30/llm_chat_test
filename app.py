@@ -2,7 +2,7 @@ from __future__ import annotations
 import base64, mimetypes, os, sqlite3, threading, uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_file
 
 # Read README.md before modifying this project.
 ROOT = Path(__file__).resolve().parent
@@ -157,14 +157,6 @@ def rename_conversation(cid):
         cur=c.execute("UPDATE conversations SET title=?,updated_at=? WHERE id=?",(title,now(),cid))
         if cur.rowcount==0: return jsonify({"error":"Conversation not found."}),404
     return jsonify({"ok":True,"title":title})
-
-@app.patch("/api/conversations/<cid>")
-def rename_conversation(cid):
-    title=request.json.get("title","").strip() if request.is_json else ""
-    if not exists(cid): return jsonify({"error":"Conversation not found."}),404
-    if not title: return jsonify({"error":"Title cannot be empty."}),400
-    with connect() as c: c.execute("UPDATE conversations SET title=?,updated_at=? WHERE id=?",(title[:80],now(),cid))
-    return jsonify({"ok":True,"title":title[:80]})
 
 @app.delete("/api/conversations/<cid>")
 def delete_conversation(cid):
