@@ -1,8 +1,8 @@
 from __future__ import annotations
-import base64, mimetypes, os, sqlite3, threading, uuid
+import base64, json, mimetypes, os, sqlite3, threading, uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, Response, jsonify, render_template, request, send_file, stream_with_context
 
 # Read README.md before modifying this project.
 ROOT = Path(__file__).resolve().parent
@@ -236,54 +236,21 @@ def stop_generation(cid):
         event.set()
     return jsonify({"stopping": True})
 
-@app.post("/api/messages/<int:mid>/edit")
-def edit_message(mid):
-    payload=request.get_json(silent=True) or {}
-    content=str(payload.get("content","")).strip()
-    if not content:
-        return jsonify({"error":"The edited message cannot be empty."}),400
+def stream_generation(cid, rows, rolled_back=False):
+    cancel_event = begin_generation(cid)
 
-    # Roll back this conversation from the edited user message onward.
-    with connect() as c:
-        target=c.execute(
-            "SELECT id,conversation_id,role FROM messages WHERE id=?",(mid,)
-        ).fetchone()
-        if target is None:
-            return jsonify({"error":"Message not found."}),404
-        if target["role"]!="user":
-            return jsonify({"error":"Only user messages can be edited."}),400
-        cid=target["conversation_id"]
-        discarded=c.execute(
-            "SELECT image_path FROM messages WHERE conversation_id=? AND id>? AND image_path IS NOT NULL",
-            (cid,mid)
-        ).fetchall()
-        c.execute("DELETE FROM messages WHERE conversation_id=? AND id>?",(cid,mid))
-        c.execute("UPDATE messages SET content=? WHERE id=?",(content,mid))
-        c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
-        trim_history(c,cid)
-
-    for row in discarded:
-        try:
-            (ROOT/row["image_path"]).unlink(missing_ok=True)
-        except OSError:
-            app.logger.warning("Could not remove rolled-back image: %s",row["image_path"])
-
-    try:
-        with connect() as c:
-            rows=c.execute(
-                "SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)
-            ).fetchall()
-        cancel_event = begin_generation(cid)
+    def generate():
+        answer_parts = []
+        stream = None
         try:
             with _model_lock:
-                llm=get_model()
-                prompt_messages=cap_prompt_history(llm,model_messages(rows))
+                llm = get_model()
+                prompt_messages = cap_prompt_history(llm, model_messages(rows))
                 stream = llm.create_chat_completion(
-                    messages=prompt_messages,max_tokens=MAX_TOKENS,
-                    temperature=TEMPERATURE,top_p=TOP_P,
-                    repeat_penalty=REPEAT_PENALTY,stream=True
+                    messages=prompt_messages, max_tokens=MAX_TOKENS,
+                    temperature=TEMPERATURE, top_p=TOP_P,
+                    repeat_penalty=REPEAT_PENALTY, stream=True,
                 )
-                answer_parts = []
                 try:
                     for chunk in stream:
                         if cancel_event.is_set():
@@ -292,83 +259,123 @@ def edit_message(mid):
                         piece = delta.get("content", "")
                         if isinstance(piece, str) and piece:
                             answer_parts.append(piece)
+                            yield json.dumps({"type": "token", "text": piece}, ensure_ascii=False) + "\n"
                 finally:
                     close_stream = getattr(stream, "close", None)
                     if close_stream:
                         close_stream()
-                answer = "".join(answer_parts).strip()
+
+            answer = "".join(answer_parts).strip()
+            assistant_id = None
+            if answer:
+                with connect() as c:
+                    cur = c.execute(
+                        "INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",
+                        (cid, "assistant", answer, now()),
+                    )
+                    assistant_id = cur.lastrowid
+                    trim_history(c, cid)
+                    c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now(), cid))
+            yield json.dumps({
+                "type": "done", "reply": answer,
+                "stopped": cancel_event.is_set(),
+                "assistant_message_id": assistant_id,
+                "rolled_back": rolled_back,
+            }, ensure_ascii=False) + "\n"
+        except GeneratorExit:
+            raise
+        except Exception as exc:
+            app.logger.exception("Qwen streaming generation failed")
+            yield json.dumps({"type": "error", "error": str(exc)}, ensure_ascii=False) + "\n"
         finally:
+            if stream is not None:
+                close_stream = getattr(stream, "close", None)
+                if close_stream:
+                    try:
+                        close_stream()
+                    except Exception:
+                        app.logger.debug("Stream close failed", exc_info=True)
             end_generation(cid, cancel_event)
-        if not answer and not cancel_event.is_set():
-            raise RuntimeError("Model returned an empty response.")
+
+    return Response(
+        stream_with_context(generate()), mimetype="application/x-ndjson",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/messages/<int:mid>/edit")
+def edit_message(mid):
+    payload = request.get_json(silent=True) or {}
+    content = str(payload.get("content", "")).strip()
+    if not content:
+        return jsonify({"error": "The edited message cannot be empty."}), 400
+    with connect() as c:
+        target = c.execute("SELECT id,conversation_id,role FROM messages WHERE id=?", (mid,)).fetchone()
+        if target is None:
+            return jsonify({"error": "Message not found."}), 404
+        if target["role"] != "user":
+            return jsonify({"error": "Only user messages can be edited."}), 400
+        cid = target["conversation_id"]
+        discarded = c.execute(
+            "SELECT image_path FROM messages WHERE conversation_id=? AND id>? AND image_path IS NOT NULL",
+            (cid, mid),
+        ).fetchall()
+        c.execute("DELETE FROM messages WHERE conversation_id=? AND id>?", (cid, mid))
+        c.execute("UPDATE messages SET content=? WHERE id=?", (content, mid))
+        c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now(), cid))
+        trim_history(c, cid)
+    for row in discarded:
+        try:
+            (ROOT / row["image_path"]).unlink(missing_ok=True)
+        except OSError:
+            app.logger.warning("Could not remove rolled-back image: %s", row["image_path"])
+    try:
         with connect() as c:
-            cur=c.execute(
-                "INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",
-                (cid,"assistant",answer,now())
-            )
-            assistant_id=cur.lastrowid
-            trim_history(c,cid)
-            c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
-        return jsonify({"reply":answer,"assistant_message_id":assistant_id,"rolled_back":True,"stopped":cancel_event.is_set()})
-    except Exception as e:
-        app.logger.exception("Qwen edit/regeneration failed")
+            rows = c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id", (cid,)).fetchall()
+        return stream_generation(cid, rows, rolled_back=True)
+    except Exception as exc:
+        app.logger.exception("Qwen edit/regeneration setup failed")
         return jsonify({
-            "error":"The message was edited and later history was rolled back, but regeneration failed: "+str(e),
-            "rolled_back":True
-        }),500
+            "error": "The message was edited and later history was rolled back, but regeneration failed: " + str(exc),
+            "rolled_back": True,
+        }), 500
+
 
 @app.post("/api/chat")
 def chat():
-    cid=request.form.get("conversation_id","").strip(); prompt=request.form.get("message","").strip(); upload=request.files.get("image")
-    if not cid or not exists(cid): return jsonify({"error":"Create or select a conversation first."}),400
-    if not prompt and (not upload or not upload.filename): return jsonify({"error":"Enter a message or attach an image."}),400
-    image_path=image_mime=None
+    cid = request.form.get("conversation_id", "").strip()
+    prompt = request.form.get("message", "").strip()
+    upload = request.files.get("image")
+    if not cid or not exists(cid):
+        return jsonify({"error": "Create or select a conversation first."}), 400
+    if not prompt and (not upload or not upload.filename):
+        return jsonify({"error": "Enter a message or attach an image."}), 400
+    image_path = image_mime = None
     if upload and upload.filename:
-        try: image_path,image_mime=save_image(upload,cid)
-        except ValueError as e: return jsonify({"error":str(e)}),400
-    with connect() as c:
-        c.execute("INSERT INTO messages(conversation_id,role,content,image_path,image_mime,created_at) VALUES(?,?,?,?,?,?)",(cid,"user",prompt,image_path,image_mime,now()))
-        count=c.execute("SELECT COUNT(*) FROM messages WHERE conversation_id=? AND role='user'",(cid,)).fetchone()[0]
-        if count==1 and prompt: c.execute("UPDATE conversations SET title=? WHERE id=?",(prompt.replace("\n"," ")[:48],cid))
-        c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
-        # Enforce the configured history cap before constructing the model prompt.
-        trim_history(c,cid)
-    try:
-        with connect() as c: rows=c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id",(cid,)).fetchall()
-        cancel_event = begin_generation(cid)
         try:
-            with _model_lock:
-                llm=get_model()
-                prompt_messages=cap_prompt_history(llm,model_messages(rows))
-                stream = llm.create_chat_completion(
-                    messages=prompt_messages,max_tokens=MAX_TOKENS,
-                    temperature=TEMPERATURE,top_p=TOP_P,
-                    repeat_penalty=REPEAT_PENALTY,stream=True
-                )
-                answer_parts = []
-                try:
-                    for chunk in stream:
-                        if cancel_event.is_set():
-                            break
-                        delta = chunk.get("choices", [{}])[0].get("delta", {})
-                        piece = delta.get("content", "")
-                        if isinstance(piece, str) and piece:
-                            answer_parts.append(piece)
-                finally:
-                    close_stream = getattr(stream, "close", None)
-                    if close_stream:
-                        close_stream()
-                answer = "".join(answer_parts).strip()
-        finally:
-            end_generation(cid, cancel_event)
-        if not answer and not cancel_event.is_set(): raise RuntimeError("Model returned an empty response.")
+            image_path, image_mime = save_image(upload, cid)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+    with connect() as c:
+        c.execute(
+            "INSERT INTO messages(conversation_id,role,content,image_path,image_mime,created_at) VALUES(?,?,?,?,?,?)",
+            (cid, "user", prompt, image_path, image_mime, now()),
+        )
+        count = c.execute(
+            "SELECT COUNT(*) FROM messages WHERE conversation_id=? AND role='user'", (cid,)
+        ).fetchone()[0]
+        if count == 1 and prompt:
+            c.execute("UPDATE conversations SET title=? WHERE id=?", (prompt.replace("\n", " ")[:48], cid))
+        c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now(), cid))
+        trim_history(c, cid)
+    try:
         with connect() as c:
-            c.execute("INSERT INTO messages(conversation_id,role,content,created_at) VALUES(?,?,?,?)",(cid,"assistant",answer,now()))
-            trim_history(c,cid); c.execute("UPDATE conversations SET updated_at=? WHERE id=?",(now(),cid))
-        return jsonify({"reply":answer,"stopped":cancel_event.is_set()})
-    except Exception as e:
-        app.logger.exception("Qwen chat failed")
-        return jsonify({"error":"Generation failed: "+str(e)}),500
+            rows = c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id", (cid,)).fetchall()
+        return stream_generation(cid, rows)
+    except Exception as exc:
+        app.logger.exception("Qwen chat setup failed")
+        return jsonify({"error": "Generation failed: " + str(exc)}), 500
+
 
 @app.get("/api/status")
 def status(): return jsonify({"model_loaded":_model is not None,"history_turn_limit":MAX_HISTORY_TURNS})
