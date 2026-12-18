@@ -1,30 +1,33 @@
 # TODO
 
+Read `dev_notes.md` before changing implementation.
+
 ## Phase 0 — repository conversion
 - [x] Create isolated `trainer-dev` branch.
-- [x] Remove the Flask chat application and its conversation/image-upload frontend.
-- [x] Establish trainer project documentation and a minimal status UI.
-- [x] Add a generic frozen-linear + LoRA autograd prototype.
-- [x] Run generic autograd tests against a synthetic CPU dequantizer (development runtime).
+- [x] Remove the chat application, Flask backend and all browser UI assets.
+- [x] Remove Flask dependency.
+- [x] Add trainer architecture documentation.
+- [x] Add generic frozen-linear + LoRA autograd prototype.
+- [x] Add synthetic CPU reference tests.
 - [ ] Run tests in the user's Windows CUDA environment.
 
-## Phase 1 — prove quantized linear backward
-- [ ] Implement/read GGUF tensor metadata and quantization block layouts.
+## Phase 1 — prove real quantized linear backward
+- [ ] Inspect GGUF tensor metadata and quantization block layouts.
 - [ ] Implement Q4_K_M constituent tensor decoding without full-model dequantization.
-- [ ] Validate exact GGUF shape/orientation, offsets, strides and block alignment.
-- [ ] Add real Q4_K_M forward and input-gradient operations.
-- [ ] Compare outputs and gradients against FP32 reference calculations.
+- [ ] Validate tensor shapes, orientation, offsets, strides and block alignment.
+- [ ] Implement real Q4_K_M forward and input-gradient operations.
+- [ ] Compare output and input gradients against FP32 reference calculations.
 - [ ] Add finite-difference checks for LoRA A/B gradients.
 - [ ] Measure peak VRAM, system RAM and transfer/dequantization time over repeated steps.
-- [ ] Verify no temporary projection weights survive between calls.
+- [ ] Verify temporary projection weights are not retained between calls.
 
 ## Phase 2 — training memory strategy
 - [ ] Define activation checkpoint boundaries and reverse-order block reload.
 - [ ] Implement recomputation without retaining full attention maps.
 - [ ] Measure activation and gradient memory for realistic sequence buckets.
-- [ ] Select optimizer/state placement based on measurements; do not assume bitsandbytes is required.
+- [ ] Select optimizer/state placement from measurements; do not assume bitsandbytes is required.
 
-## Phase 3 — Sulphur 2 block backward
+## Phase 3 — Sulphur 2 paired-block backward
 - [ ] Implement and validate video self-attention backward.
 - [ ] Implement and validate audio self-attention backward.
 - [ ] Implement text cross-attention backward.
@@ -37,8 +40,8 @@
 - [ ] Define dataset, latent, audio and cached Gemma embedding contracts.
 - [ ] Implement a minimal training step and gradient accumulation.
 - [ ] Demonstrate finite loss and repeatable LoRA updates.
-- [ ] Save adapter in the format consumed by the existing inference runtime.
-- [ ] Verify trained adapter with the independent inference implementation.
+- [ ] Save adapters in the format consumed by the existing inference runtime.
+- [ ] Verify a trained adapter using the independent inference implementation.
 
 ## Hardware constraints
 - [ ] GTX 1650 4 GB VRAM; FP16 CUDA compute initially, FP32 LoRA master parameters.
