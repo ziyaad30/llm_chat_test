@@ -67,13 +67,13 @@ def main():
 
     started = time.perf_counter()
     emit("cpu_lora_bank_initialization_started", device, blocks=args.blocks)
-    def on_block_reload(block_id: int, reload_call: int) -> None:
-        emit("block_reload", device, block_id=block_id, reload_call=reload_call,
-             total_blocks=len(args.blocks))
+    def on_progress(stage: str, block_id: int, completed: int, total: int) -> None:
+        emit(stage, device, block_id=block_id, completed=completed, total=total,
+             progress_percent=round(100.0 * completed / max(total, 1), 1))
 
     bank = StreamingVideoLoRABank(
         path, block_ids=args.blocks, rank=args.rank, alpha=float(args.rank),
-        compute_dtype=dtype, progress_callback=on_block_reload,
+        compute_dtype=dtype, progress_callback=on_progress,
     )
     parameters = list(bank.parameters())
     optimizer = torch.optim.AdamW(parameters, lr=1e-4)
