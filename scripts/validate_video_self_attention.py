@@ -84,9 +84,10 @@ def dense_attention_reference(
     attended = attended.transpose(1, 2).contiguous().view(batch, tokens, WIDTH)
     if has_gate:
         gate = dense_linear(store, prefix + "to_gate_logits.weight", hidden)
-        gate = gate.view(batch, tokens, HEADS, HEAD_DIM)
+        # Sulphur's gate emits one scalar per head.
+        gate = gate.view(batch, tokens, HEADS)
         attended = attended.view(batch, tokens, HEADS, HEAD_DIM)
-        attended = (attended * (2.0 * torch.sigmoid(gate))).reshape(batch, tokens, WIDTH)
+        attended = (attended * (2.0 * torch.sigmoid(gate).unsqueeze(-1))).reshape(batch, tokens, WIDTH)
     return dense_linear(store, prefix + "to_out.0.weight", attended)
 
 
