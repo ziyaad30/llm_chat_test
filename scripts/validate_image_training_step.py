@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+DEFAULT_GGUF = ROOT / "models" / "diffusion_models" / "sulphur-2-distilled-Q4_K_M.gguf"
+DOCUMENTED_GGUF = Path(r"C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\diffusion_models\\sulphur-2-distilled-Q4_K_M.gguf")
+
 from trainer.image_training_step import run_still_image_training_step
 from trainer.video_output_head import GGUFVideoOutputHead
 from trainer.video_streaming import StreamingVideoLoRABank
@@ -40,7 +43,7 @@ def load_tensor(path: str | None, key: str | None = None):
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--gguf", default=str(ROOT / "models/diffusion_models/sulphur-2-distilled-Q4_K_M.gguf"))
+    parser.add_argument("--gguf", type=Path, default=None, help="Optional explicit Sulphur GGUF path.")
     parser.add_argument("--latent", help="Optional cached image latent .pt: [1,128,1,H/32,W/32], CPU FP32.")
     parser.add_argument("--text-context", help="Optional already-projected frozen text context .pt: [1,K,4096].")
     parser.add_argument("--blocks", nargs="+", type=int, default=[0])
@@ -49,6 +52,10 @@ def main() -> None:
     parser.add_argument("--context-tokens", type=int, default=16)
     parser.add_argument("--trim-interval", type=int, default=7)
     args = parser.parse_args()
+
+    gguf_path = args.gguf or (DEFAULT_GGUF if DEFAULT_GGUF.is_file() else DOCUMENTED_GGUF)
+    if not gguf_path.is_file():
+        raise FileNotFoundError(f"Sulphur GGUF not found: {gguf_path}")
 
     device = torch.device("cuda")
     if not torch.cuda.is_available():
@@ -100,11 +107,11 @@ def main() -> None:
                              separators=(",", ":")), flush=True)
 
     bank = StreamingVideoLoRABank(
-        args.gguf, block_ids=args.blocks, rank=args.rank, alpha=float(args.rank),
+        gguf_path, block_ids=args.blocks, rank=args.rank, alpha=float(args.rank),
         compute_dtype=torch.float16, progress_callback=progress,
         trim_interval=args.trim_interval,
     )
-    output_head = GGUFVideoOutputHead(args.gguf, device=device, compute_dtype=torch.float16)
+    output_head = GGUFVideoOutputHead(gguf_path, device=device, compute_dtype=torch.float16)
     parameters = list(bank.parameters())
     optimizer = torch.optim.AdamW(parameters, lr=args.lr, weight_decay=0.0)
     before = [parameter.detach().clone() for parameter in parameters]
@@ -112,7 +119,7 @@ def main() -> None:
     step_results = []
     for step_index in range(2):
         result = run_still_image_training_step(
-            gguf_path=args.gguf, image_latent=latent,
+            gguf_path=gguf_path, image_latent=latent,
             projected_text_context=text_context,
             timestep_modulation=timestep_modulation,
             output_timestep_embedding=output_timestep_embedding,
@@ -148,7 +155,7 @@ def main() -> None:
     torch.cuda.synchronize(device)
     result = {
         "status": "ok", "test": "real_gguf_still_image_training_step",
-        "gguf_path": str(Path(args.gguf).resolve()), "blocks": args.blocks,
+        "gguf_path": str(gguf_path.resolve()), "blocks": args.blocks,
         "latent_shape": list(latent.shape), "text_context_shape": list(text_context.shape),
         "text_context_source": "cached_projected_tensor" if args.text_context else "synthetic",
         "timestep_conditioning_source": "synthetic_zero_modulation",
