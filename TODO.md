@@ -26,8 +26,8 @@ Read `dev_notes.md` before changing implementation.
 - [ ] Verify temporary projection weights are not retained between calls.
 
 ## Phase 2 — training memory strategy
-- [ ] Define activation checkpoint boundaries and reverse-order block reload.
-- [ ] Implement recomputation without retaining full attention maps.
+- [x] Add non-reentrant activation checkpointing and verify recomputation/gradient parity for one complete video block.\n- [ ] Implement block-object eviction/reconstruction and reverse-order 48-block reload scheduling.
+- [x] Implement per-block activation recomputation without retaining the block's internal forward activations.\n- [ ] Validate activation/memory savings at realistic video sequence lengths.
 - [ ] Measure activation and gradient memory for realistic sequence buckets.
 - [ ] Select optimizer/state placement from measurements; do not assume bitsandbytes is required.
 
@@ -42,7 +42,7 @@ Current implementation: real-GGUF video self-attention has passed the user's GTX
 - [x] Validate the integrated video text cross-attention block prefix on the user's GTX 1650.
 - [x] Compose video self-attention and video text cross-attention in their real block order, including self-attention AdaLN/RoPE/residual and text-attention prompt modulation/residual.
 - [x] Validate the composed video self-attention + text cross-attention prefix on the user's GTX 1650 (exact parity; all 20 attention LoRA factors updated).
-- [x] Implement video FFN forward/backward with AdaLN scale/shift/gate, tanh-approximate GELU, and LoRA on both FFN projections; hardware validation pending.
+- [x] Implement and hardware-validate video FFN forward/backward with AdaLN scale/shift/gate, tanh-approximate GELU, and LoRA on both FFN projections.
 - [ ] Verify one complete paired video/audio block against a reference.
 
 - [ ] Validate the complete video self-attention + text cross-attention + FFN block on the user's GTX 1650.\n\n## Phase 4 — diffusion training
