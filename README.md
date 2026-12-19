@@ -238,3 +238,15 @@ python scripts/validate_image_training_step.py
 ```
 
 It defaults to block 0 and a 1-token latent geometry and performs two optimizer steps. You can pass `--latent PATH.pt` for a real cached image latent and `--text-context PATH.pt` for an already-projected `[1,K,4096]` text context. The current runner intentionally uses zero timestep modulation and synthetic text context unless a context file is supplied. Therefore it validates real GGUF transformer/output/loss/LoRA optimizer integration, **not yet** the actual checkpoint AdaLN timestep embedder or Gemma/connector/caption-projection path. Those are the immediate next tasks after this hardware check.
+
+
+## Real video AdaLN timestep conditioning
+
+`trainer/adaln_timestep.py` now computes the checkpoint's frozen video `adaln_single` block modulation and distinct output timestep embedding from the sampled sigma, using the GGUF timestep scale multiplier. Validate the real GGUF tensors and both output paths against the inference-formula reference on the GTX 1650:
+
+```cmd
+git pull
+python scripts/validate_real_adaln_timestep.py
+```
+
+This focused test does not yet wire AdaLN into the training-step API. After it passes, the next implementation is to replace the synthetic zero modulation in `validate_image_training_step.py` with the real outputs and revalidate the optimizer step. Gemma/connector integration comes after that.
