@@ -554,7 +554,7 @@ The actual trim operation, forward/backward boundary trim, seven-block cadence, 
 
 Added a configurable **Keep last N training states** control to the Flask training interface and CLI trainer. The default is **3**; values below 1 are rejected before training starts.
 
-After `save_training_checkpoint()` completes its temporary-file write and atomic `os.replace`, the trainer scans only the numbered `.pt` resume-checkpoint series associated with the selected checkpoint filename/prefix, sorts by the numeric suffix (not lexicographically), and removes older entries beyond the configured limit. Adapter `.safetensors` files are not included in this scan.
+After `save_training_checkpoint()` completes its temporary-file write and atomic `os.replace`, the trainer scans only the numbered `.pt` resume-checkpoint series associated with the selected checkpoint filename/prefix, sorts by the numeric suffix (not lexicographically), and removes older entries beyond the configured limit. New paired snapshot indices start after the highest existing adapter/checkpoint index, so a newly saved state remains the newest numeric entry even when resuming an older checkpoint with gaps in the existing sequence. Adapter `.safetensors` files are not included in this scan.
 
 Renamed-checkpoint handling: if the user resumes from an unnumbered renamed file such as `my_feet_resume.pt`, that exact selected file is included as the seed checkpoint for the new `my_feet_resume_NNN.pt` series. If the renamed file retains a numbered suffix, it is found through the derived prefix. This avoids hard-coding the literal `training_state_` prefix while keeping cleanup scoped to the selected checkpoint series. Unrelated `.pt` files are not candidates.
 
