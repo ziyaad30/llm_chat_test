@@ -57,19 +57,32 @@ The runner prints concise JSON progress for GGUF loading, dequantization, forwar
 
 `trainer/video_attention.py` now assembles block-level video self-attention from the real GGUF q/k/v/output projections (plus the optional gate), checkpoint Q/K RMS weights, split video RoPE, and scaled dot-product attention. Each linear projection has FP32 LoRA factors over frozen mmap-backed GGUF weights.
 
-Run the next real-model integration check:
+The user's GTX 1650 run passed: exact dense-reference parity, finite input/LoRA gradients, and nonzero updates for every q/k/v/output/gate LoRA factor. This validates only the small self-attention slice, not a complete transformer block.
 
 ```bash
 python scripts/validate_video_self_attention.py
 ```
 
-Defaults use block 0, four video tokens (1 frame × 2 × 2 latent grid), rank 2, three optimizer steps, and CUDA FP16 compute when available. The runner first compares the LoRA-wrapped zero-adapter output against a dense real-GGUF reference, then checks backward gradients and confirms optimizer updates. It reports per-step progress and RAM/VRAM measurements. Override with `--gguf PATH`, `--block N`, `--steps N`, or the geometry options. The user's GTX 1650 run passed: dense-reference max absolute error 0.0, all LoRA factors updated, peak RSS about 1.37 GB and peak CUDA allocation about 120.5 MB. This remains a video self-attention slice, not a complete transformer block.
+Defaults use block 0, four video tokens (1 frame × 2 × 2 latent grid), rank 2, three optimizer steps, and CUDA FP16 compute when available. The runner first compares the LoRA-wrapped zero-adapter output against a dense real-GGUF reference, then checks backward gradients and confirms optimizer updates. It reports per-step progress and RAM/VRAM measurements. Override with `--gguf PATH`, `--block N`, `--steps N`, or the geometry options. Peak RSS was about 1.37 GB and peak CUDA allocation about 120.5 MB. This remains a video self-attention slice, not a complete transformer block.
 
 
 ## Audio training scope
 
 Audio is **not part of the LoRA training scope**. The trainer will optimize video-side LoRA parameters only. Audio remains part of the frozen model's inference/conditioning architecture where required, but no audio attention LoRA parameters, audio optimizer state, or audio training path should be added. The reference audio architecture notes are kept in `AUDIO_ARCHITECTURE_NOTES.md` for future reference only.
 
+
+
+## Current next milestone: real video text cross-attention
+
+`trainer/video_cross_attention.py` implements the video-query/text-context attention path from each block's `attn2`: video Q and text K/V projections, Q/K RMS normalization, 32-head scaled dot-product attention, optional per-head gate, and output projection. All adapters are video-side LoRA; text context is an input and remains free of trainable adapter parameters. No RoPE is applied. Query AdaLN, prompt K/V modulation and the gated residual are intentionally left for the following block-prefix milestone.
+
+Run the real-GGUF forward/backward integration check:
+
+```bash
+python scripts/validate_video_text_cross_attention.py
+```
+
+Defaults use block 0, eight video query tokens, 1024 text-context tokens, rank 2, three optimizer steps and CUDA FP16 when available. The runner compares the zero-LoRA output against a dense reference, checks gradients for video queries and text context, verifies every LoRA factor updates, and reports RAM/VRAM and timings. Hardware validation is pending.
 
 ## Non-negotiable design constraints
 
