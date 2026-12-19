@@ -120,4 +120,17 @@ Validate both stages together against a dense reference from the real GGUF:
 python scripts/validate_video_attention_block_prefix.py
 ```
 
-Defaults use block 0, a 2 × 2 × 2 latent grid (8 video tokens), 1024 text tokens, rank 2 and three optimizer steps. The runner checks dense-reference parity, video/context gradients, every self- and cross-attention LoRA factor, RAM/VRAM and timings. Hardware validation is pending; this is not a complete transformer block.
+Defaults use block 0, a 2 × 2 × 2 latent grid (8 video tokens), 1024 text tokens, rank 2 and three optimizer steps. The runner checks dense-reference parity, video/context gradients, every self- and cross-attention LoRA factor, RAM/VRAM and timings. The user's GTX 1650 validation passed: exact dense-reference parity (0.0), finite gradients and updates to all self-/cross-attention LoRA factors. Peak RAM was about 1.33 GiB and peak VRAM about 191 MiB.
+
+
+## Video feed-forward and composed video block
+
+`trainer/video_feed_forward.py` adds the real-GGUF video FFN (`ff.net.0.proj` → tanh-approximate GELU → `ff.net.2`) with video-only LoRA on both projections. `trainer/video_transformer_block.py` composes video self-attention, text cross-attention and the FFN, including FFN AdaLN and gated residual.
+
+Run the complete video-side block validation:
+
+```bash
+python scripts/validate_video_transformer_block.py
+```
+
+The real-GGUF runner compares against a dense reference, checks video/context gradients, verifies updates to every attention and FFN LoRA A/B factor, and reports RAM/VRAM and per-step timings. GTX 1650 hardware validation is pending. Audio and bidirectional AV attention remain excluded; this is not yet the complete paired video/audio block.
