@@ -171,3 +171,8 @@ Run `python scripts/validate_image_timestep_sampler.py` to check finite [0,1] ou
 ## Image training runner model-path resolution
 
 `scripts/validate_image_training_step.py` follows the same model lookup as the other real-GGUF integration runners: use the repository-local `models/diffusion_models/sulphur-2-distilled-Q4_K_M.gguf` when present, otherwise fall back to the established local inference asset at `C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\diffusion_models\\sulphur-2-distilled-Q4_K_M.gguf`. An explicit `--gguf PATH` overrides both. Fail immediately with the resolved path if neither exists; never assume the GGUF is checked into this trainer repository.
+
+
+## Still-image training runner: non-degenerate smoke geometry
+
+The first GTX 1650 run of `scripts/validate_image_training_step.py` reached forward/backward twice but failed its strict update assertion at 21/24 LoRA tensors. The runner's default synthetic latent was `[1,128,1,1,1]` (one video token). For one-token self-attention, the softmax is identically one, so query/key projections have no meaningful attention gradient. The runner now defaults to `[1,128,1,1,2]` (two spatial tokens) so self-attention has a non-degenerate distribution. This is a test-geometry correction, not a relaxation of the all-LoRA-update assertion. Hardware validation remains pending until the user runs the updated script.
