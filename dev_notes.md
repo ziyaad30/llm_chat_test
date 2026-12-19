@@ -12,7 +12,7 @@ No Flask, Gradio, web server, browser UI, chat backend, conversation database or
 Xyntetik Runner and other projects may be studied to understand algorithms, quantization layouts and training design. Do not copy or port their source code. Derive required operations and implement them independently.
 
 ## Core architecture
-The frozen base remains quantized and CPU/mmap-backed. Dequantize only the active projection for forward or backward, then release the temporary matrix. Backward must propagate input gradients through frozen base weights but must not calculate base-weight gradients.
+The frozen base remains quantized and CPU/mmap-backed. Reuse the `gguf.GGUFReader` + `gguf.quants.dequantize` path already exercised in `lite_video`; retain the reader for the lifetime of tensor views and dequantize only the active projection for forward or backward, then release the temporary dense matrix. Q4_K_M is a model-level quantization mix, not one tensor quantization type. Backward must propagate input gradients through frozen base weights but must not calculate base-weight gradients.
 
 LoRA A/B parameters and optimizer master state should initially use FP32. Start with ordinary CPU memory; do not pin the complete model. Benchmark transfer strategies before changing this.
 
