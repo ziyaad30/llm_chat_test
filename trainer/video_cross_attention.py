@@ -79,10 +79,10 @@ class GGUFVideoTextCrossAttention(nn.Module):
         key = self.to_k(text_context)
         value = self.to_v(text_context)
         query = F.rms_norm(
-            query, (WIDTH,), weight=self.q_norm_weight.to(dtype=query.dtype), eps=1e-6
+            query, (WIDTH,), weight=self.q_norm_weight.to(device=query.device, dtype=query.dtype), eps=1e-6
         )
         key = F.rms_norm(
-            key, (WIDTH,), weight=self.k_norm_weight.to(dtype=key.dtype), eps=1e-6
+            key, (WIDTH,), weight=self.k_norm_weight.to(device=key.device, dtype=key.dtype), eps=1e-6
         )
         query = query.view(batch, query_tokens, HEADS, HEAD_DIM).transpose(1, 2)
         key = key.view(batch, context_tokens, HEADS, HEAD_DIM).transpose(1, 2)
