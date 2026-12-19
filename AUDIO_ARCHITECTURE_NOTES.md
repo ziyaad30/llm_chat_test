@@ -23,4 +23,4 @@
 
 ## Validation boundary
 
-The trainer's successful hardware milestones currently cover the real GGUF projection and video self-attention only. Audio self-attention is documented as architecture context, not implemented or validated as a training capability.
+The user ran the temporary audio self-attention diagnostic successfully: dense-reference max absolute error 0.0; all q/k/v/output/gate LoRA A/B factors changed over three optimizer steps; peak RSS 1,363,779,584 bytes; peak CUDA allocation 44,436,480 bytes; elapsed 2.688 seconds. This is recorded only as reference architecture validation. Audio self-attention training code and its runner were removed immediately afterward. Audio remains excluded from LoRA training.
