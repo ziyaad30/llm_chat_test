@@ -160,7 +160,7 @@ def export_lora_safetensors(path: Path, *, bank, rank: int, alpha: float) -> int
 def snapshot_base_path(path: Path) -> Path:
     """Normalize a numbered snapshot filename to its common filename prefix."""
     import re
-    stem = re.sub(r"_\\d{3,}$", "", path.stem)
+    stem = re.sub(r"_\d{3,}$", "", path.stem)
     return path.with_name(stem + path.suffix)
 
 
@@ -230,8 +230,8 @@ def load_training_checkpoint(path: Path, *, bank, optimizer, expected_config: di
         comparable_config = saved_config
     if comparable_config != expected_config:
         raise ValueError("resume_checkpoint_training_config_mismatch")
-    if len(expected_images) < len(saved_images) or expected_images[:len(saved_images)] != saved_images:
-        raise ValueError("resume_dataset_must_preserve_existing_images_and_only_append_new_images")
+    if not set(saved_images).issubset(set(expected_images)):
+        raise ValueError("resume_dataset_must_keep_all_previous_images; additions_are_allowed")
     checkpoint["dataset_extended"] = len(expected_images) > len(saved_images)
     checkpoint["snapshot_index"] = int(checkpoint.get("snapshot_index", checkpoint.get("optimizer_updates", 0)))
     bank.load_state_dict(checkpoint["bank"])
@@ -352,6 +352,7 @@ def main() -> None:
     checkpoint_base = snapshot_base_path(args.checkpoint)
     next_snapshot_index = next_available_snapshot_index(adapter_base, checkpoint_base, 1)
     last_checkpoint_path = None
+    last_adapter_path = None
     if args.resume:
         saved = load_training_checkpoint(
             args.checkpoint, bank=bank, optimizer=optimizer,
