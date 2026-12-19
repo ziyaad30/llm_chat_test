@@ -43,28 +43,28 @@ def reference_linear(tensors, prefix, layer, x, device, dtype):
 
 @torch.inference_mode()
 def reference_outputs(gguf_path, sigma, device, dtype):
-    with GGUFReader(str(gguf_path), "r") as reader:
-        tensors = {str(t.name): t for t in reader.tensors}
-        field = reader.fields.get("config")
-        raw = field.contents()
-        if isinstance(raw, bytes):
-            raw = raw.decode("utf-8")
-        config = json.loads(raw).get("transformer", {})
-        scale = float(config.get("timestep_scale_multiplier", 1000.0))
-        timestep = float(sigma) * scale
+    reader = GGUFReader(str(gguf_path), "r")
+    tensors = {str(t.name): t for t in reader.tensors}
+    field = reader.fields.get("config")
+    raw = field.contents()
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8")
+    config = json.loads(raw).get("transformer", {})
+    scale = float(config.get("timestep_scale_multiplier", 1000.0))
+    timestep = float(sigma) * scale
 
-        x = sinusoidal_timestep(timestep, device=device, dtype=dtype)
-        h = F.silu(reference_linear(tensors, "adaln_single", "linear_1", x, device, dtype))
-        del x
-        h = F.silu(reference_linear(tensors, "adaln_single", "linear_2", h, device, dtype))
-        modulation = reference_linear(tensors, "adaln_single", "linear", h, device, dtype).reshape(1, 1, 9, 4096)
-        del h
+    x = sinusoidal_timestep(timestep, device=device, dtype=dtype)
+    h = F.silu(reference_linear(tensors, "adaln_single", "linear_1", x, device, dtype))
+    del x
+    h = F.silu(reference_linear(tensors, "adaln_single", "linear_2", h, device, dtype))
+    modulation = reference_linear(tensors, "adaln_single", "linear", h, device, dtype).reshape(1, 1, 9, 4096)
+    del h
 
-        x = sinusoidal_timestep(timestep, device=device, dtype=dtype)
-        h = F.silu(reference_linear(tensors, "adaln_single", "linear_1", x, device, dtype))
-        del x
-        output = reference_linear(tensors, "adaln_single", "linear_2", h, device, dtype)[:, None, :]
-        del h
+    x = sinusoidal_timestep(timestep, device=device, dtype=dtype)
+    h = F.silu(reference_linear(tensors, "adaln_single", "linear_1", x, device, dtype))
+    del x
+    output = reference_linear(tensors, "adaln_single", "linear_2", h, device, dtype)[:, None, :]
+    del h
     return modulation, output, scale, timestep
 
 
