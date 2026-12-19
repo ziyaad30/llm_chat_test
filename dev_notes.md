@@ -31,3 +31,16 @@ No UI work. No ComfyUI integration. No changes to the existing inference reposit
 
 ## Manual integration workflow
 Use `python scripts/validate_real_projection.py` for the real Sulphur projection check. It reports stage progress and a final JSON summary, including RAM/VRAM, dequantization/forward/backward timing, output parity and finite-difference checks for LoRA A/B. Keep the small unittest suite for development, but do not make the user run test discovery as the primary milestone check.
+
+## Autonomous milestone progression — important
+When the user posts a successful test result (for example, JSON with `"status":"ok"`), treat that milestone as accepted and immediately continue to the next concrete implementation milestone. **Do not ask whether to run the next test, do not ask for confirmation to continue, and do not wait for the user to say "next".** The user's result is the signal to proceed.
+
+For each successful milestone:
+1. Interpret the result, identify what it proves and what remains unverified.
+2. Inspect the current trainer code, this file, `TODO.md`, and the read-only `lite_video` reference where relevant before changing core implementation.
+3. Implement the next logical piece of the training engine; do not substitute another trivial/unit-test-only milestone when a real integration step is possible.
+4. Add or adapt one concise, meaningful integration runner that exercises the new capability on the real Sulphur GGUF and reports progress plus machine-readable JSON, including RAM/VRAM and timings where relevant.
+5. Update `TODO.md` and these notes to reflect actual implementation and validation status. Never mark a hardware test as passed until the user supplies its result.
+6. Commit and push changes to `trainer-dev` when repository access permits, then give the user the exact pull/run command and explain what the result will validate.
+
+Pause for user input only when a genuinely blocking missing requirement, destructive choice, or materially ambiguous design decision cannot be resolved from the repository and reference implementation. Routine next steps and test sequencing are not confirmation gates. Keep progressing from projection validation to attention, paired transformer-block forward/backward, streamed multi-block recomputation, and ultimately the full training step.
