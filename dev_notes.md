@@ -450,3 +450,14 @@ The preprocessing tab exposes the source dataset folder, latent cache directory,
 The tab has its own output log, stage/status display and stop control. To avoid competing GPU/model workloads, the GUI prevents starting preprocessing while training is active and prevents starting training while preprocessing is active. Existing cache files are preserved when a preprocessing process is stopped; completed samples remain cached.
 
 Implementation is committed, but GUI runtime validation on the user's Windows machine is still pending. Verify the displayed default source folder and model paths before starting a full preprocessing run.
+
+
+## GUI loss-history persistence and dark notebook — implementation — 2026-12-19
+
+Updated `beta_train_gui.py` on `trainer-dev`:
+- The Loss trend panel now loads the configured CSV on application startup. It reads the existing `loss` and `rolling_loss_10` columns, draws the latest 120 loss values, and restores the latest numeric loss labels.
+- The GUI polls the selected CSV once per second. This detects both edits to the Loss CSV path and appended training rows, so the graph can update during training and after a restart.
+- Starting a training process reloads the configured CSV instead of clearing the graph. The trainer appends to the configured CSV, so existing history remains visible.
+- The ttk Notebook now has dark inactive/selected tab backgrounds, readable light tab text, and a zero-border dark notebook surface to remove the bright outline.
+
+Validation: source-level anchor checks passed during the edit. Tkinter rendering and live file-refresh behaviour have not been run in the user's Windows environment; verify visually after pulling.
