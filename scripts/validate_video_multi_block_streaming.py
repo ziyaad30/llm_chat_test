@@ -105,6 +105,7 @@ def main():
     emit("reverse_order_recompute_backward_complete", device,
          reload_calls=bank.reload_calls, seconds=round(backward_seconds, 4))
 
+    loss_value = float(loss.detach())
     gradients = [p.grad for p in parameters]
     if not gradients or any(g is None or not torch.isfinite(g).all() for g in gradients):
         raise RuntimeError("missing_or_non_finite_streamed_lora_gradient")
@@ -116,6 +117,7 @@ def main():
         raise RuntimeError("missing_or_non_finite_streamed_input_gradient")
     before = [p.detach().clone() for p in parameters]
     optimizer.step()
+    del gradients, output, loss
 
     # Zero-initialized LoRA B means A gradients become nonzero after B's first update.
     optimizer.zero_grad(set_to_none=True)
@@ -153,7 +155,7 @@ def main():
         "forward_seconds": round(forward_seconds, 4),
         "backward_seconds": round(backward_seconds, 4),
         "elapsed_seconds": round(time.perf_counter() - started, 4),
-        "loss": float(loss.detach()),
+        "loss": loss_value,
         "second_step_loss": float(second_loss.detach()),
         "input_gradients_finite": input_gradients_finite,
         "second_step_all_lora_gradients_finite_and_nonzero": True,
@@ -165,7 +167,7 @@ def main():
         "scope": "multi_block_checkpoint_reload_prototype; tested_blocks_only; full_48_block_and_realistic_sequence_benchmark_pending",
     }
     print(json.dumps(result, separators=(",", ":")))
-    del bank, optimizer, parameters, output, second_output, loss, second_loss, video, context, modulation, bounds
+    del bank, optimizer, parameters, second_output, second_loss, video, context, modulation, bounds
     gc.collect()
 
 
