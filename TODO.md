@@ -53,7 +53,8 @@ Current implementation: real-GGUF video self-attention has passed the user's GTX
 The target dataset is still images, not long video clips. Reuse the video-side transformer path with the correct single-image latent/patchification contract. Audio LoRA training is excluded.
 - [x] Add a fast one-block, one-frame geometry smoke test (synthetic hidden states only; not image-VAE validation).
 - [x] Audit the still-image latent shape, channel/token ordering, frozen `patchify_proj` dimensions and one-frame position-grid convention against the read-only inference reference; implement latent validation/packing and real-GGUF patchifier projection.
-- [ ] Hardware-validate real cached image-VAE latents through `scripts/validate_single_image_patchify.py`; synthetic latent mode validates only packing and projection.
+- [x] Implement `scripts/export_image_latents.py`, a thin exporter that calls the existing read-only `lite_video` image preprocessing and Video VAE encoder and saves a verified CPU FP32 `[1,128,1,H/32,W/32]` `.pt` plus JSON metadata; no VAE code is copied into the trainer.
+- [ ] Hardware-run the exporter on one real training image, then validate the generated `.pt` through `scripts/validate_single_image_patchify.py`; synthetic latent mode validates only packing and projection.
 - [x] Implement the LTX linear flow-matching path and velocity target for still-image tokens: `x_sigma=(1-sigma)*x0+sigma*noise`, target `noise-x0`, timestep `round(sigma*1000)`, full-image unweighted MSE.
 - [x] Implement the official LTX `shifted_logit_normal` and `uniform` timestep samplers, including sequence-length-dependent shift and default parameters; add a CUDA/CPU distribution-range runner. The current LTX-2 trainer config defaults to `shifted_logit_normal`.
 - [x] Define the initial single-image latent `[1,128,1,H/32,W/32]` and already-projected text-context `[1,K,4096]` input contracts. Full cached Gemma/connector contract remains pending.
