@@ -1,4 +1,4 @@
-# Sulphur 2 LoRA Trainer
+# Sulphur 2/LTX-2.3 LoRA Trainer using GGUF checkpoint
 
 A practical guide to preparing your image collection, preparing it for training, and training your own LoRA.
 
