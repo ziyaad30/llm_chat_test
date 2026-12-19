@@ -424,7 +424,8 @@ def main() -> None:
                     "micro_steps": len(group),
                     "mean_group_loss": sum(item.loss for item in group_results) / len(group_results),
                     "checkpoint": str(args.checkpoint.resolve()),
-                    "adapter": str(args.adapter.resolve()),
+                    "adapter": str(adapter_path.resolve()),
+                    "adapter_snapshot_index": int(adapter_path.stem.rsplit("_", 1)[1]),
                     "adapter_tensor_count": adapter_tensor_count,
                 }, separators=(",", ":")), flush=True)
             resume_group_index = 0
@@ -440,7 +441,8 @@ def main() -> None:
         "blocks": args.blocks, "trainable_parameters": sum(p.numel() for p in bank.parameters()),
         "loss_log": str(args.loss_log.resolve()),
         "checkpoint": str(args.checkpoint.resolve()),
-        "adapter": str(args.adapter.resolve()),
+        "adapter_prefix": str(args.adapter.resolve()),
+        "latest_adapter": str(last_adapter_path.resolve()) if last_adapter_path else None,
         "working_set_trim_interval": args.trim_interval,
         "working_set_trim_events": bank.trim_events,
         "peak_vram_allocated_bytes": int(torch.cuda.max_memory_allocated(device)),
