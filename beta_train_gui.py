@@ -67,6 +67,8 @@ class TrainerGUI:
         self.proc: subprocess.Popen | None = None
         self.reader_thread: threading.Thread | None = None
         self.events: queue.Queue = queue.Queue()
+        self.preprocess_proc: subprocess.Popen | None = None
+        self.preprocess_events: queue.Queue = queue.Queue()
         self.started_at = 0.0
         self.last_loss: float | None = None
         self.loss_values: list[float] = []
@@ -80,6 +82,7 @@ class TrainerGUI:
         self._build_style()
         self._build_ui()
         self._poll_events()
+        self._poll_preprocess_events()
         self._refresh_checkpoint_label()
 
     def _build_style(self):
@@ -172,7 +175,14 @@ class TrainerGUI:
         tk.Label(header, text="BETA  /  CACHED STILL-IMAGE TRAINING",
                  bg=BG, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(3, 0))
 
-        body = ttk.Frame(self.root, padding=(18, 0, 18, 18))
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack(fill="both", expand=True, padx=18, pady=(0, 18))
+        training_tab = ttk.Frame(self.notebook)
+        preprocess_tab = ttk.Frame(self.notebook)
+        self.notebook.add(training_tab, text="Training")
+        self.notebook.add(preprocess_tab, text="Preprocessing")
+
+        body = ttk.Frame(training_tab, padding=(0, 0, 0, 0))
         body.pack(fill="both", expand=True)
         body.columnconfigure(0, weight=4, minsize=440)
         body.columnconfigure(1, weight=6, minsize=540)
@@ -286,6 +296,227 @@ class TrainerGUI:
         self.log_text.configure(yscrollcommand=ybar.set, state="disabled")
         self.log_text.pack(side="left", fill="both", expand=True)
         ybar.pack(side="right", fill="y")
+
+    def _build_preprocess_tab(self, parent):
+        parent.columnconfigure(0, weight=1)
+        parent.rowconfigure(0, weight=1)
+        wrap = ttk.Frame(parent, padding=18)
+        wrap.grid(row=0, column=0, sticky="nsew")
+        wrap.columnconfigure(0, weight=1)
+
+        source = self._panel(wrap, "Source dataset")
+        source.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        # This is the source folder used by the current local preprocessing workflow.
+        default_dataset = Path(r"C:\Users\User\PycharmProjects\anotherVideo\captioned_feet")
+        self.preprocess_dataset_var = tk.StringVar(value=str(default_dataset))
+        self.preprocess_latents_var = tk.StringVar(value=str(ROOT / "cached_latents"))
+        self.preprocess_conditioning_var = tk.StringVar(value=str(ROOT / "cached_conditioning"))
+        self._entry_row(source, "Dataset folder", self.preprocess_dataset_var,
+                        lambda: self._choose_dir(self.preprocess_dataset_var))
+        self._entry_row(source, "Latent cache", self.preprocess_latents_var,
+                        lambda: self._choose_dir(self.preprocess_latents_var))
+        self._entry_row(source, "Conditioning cache", self.preprocess_conditioning_var,
+                        lambda: self._choose_dir(self.preprocess_conditioning_var))
+
+        assets = self._panel(wrap, "Model assets")
+        assets.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        self.preprocess_vae_var = tk.StringVar(value=str(VIDEO_VAE))
+        self.preprocess_gemma_var = tk.StringVar(value=str(GEMMA_GGUF))
+        self.preprocess_projection_var = tk.StringVar(value=str(CONNECTOR_PROJECTION))
+        self.preprocess_gguf_var = tk.StringVar(value=str(LTX_GGUF))
+        self._entry_row(assets, "Video VAE", self.preprocess_vae_var,
+                        lambda: self._choose_file(self.preprocess_vae_var, [("Safetensors", "*.safetensors")]))
+        self._entry_row(assets, "Gemma GGUF", self.preprocess_gemma_var,
+                        lambda: self._choose_file(self.preprocess_gemma_var, [("GGUF", "*.gguf")]))
+        self._entry_row(assets, "Projection", self.preprocess_projection_var,
+                        lambda: self._choose_file(self.preprocess_projection_var, [("Safetensors", "*.safetensors")]))
+        self._entry_row(assets, "Sulphur GGUF", self.preprocess_gguf_var,
+                        lambda: self._choose_file(self.preprocess_gguf_var, [("GGUF", "*.gguf")]))
+
+        settings = self._panel(wrap, "Preprocessing settings")
+        settings.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        self.preprocess_width_var = tk.StringVar(value="768")
+        self.preprocess_height_var = tk.StringVar(value="768")
+        self.preprocess_limit_var = tk.StringVar(value="0")
+        self.preprocess_gpu_layers_var = tk.StringVar(value=str(GEMMA_N_GPU_LAYERS))
+        self.preprocess_force_var = tk.BooleanVar(value=False)
+        self._number_grid(settings, [
+            ("Width", self.preprocess_width_var),
+            ("Height", self.preprocess_height_var),
+            ("Image limit (0 = all)", self.preprocess_limit_var),
+            ("Gemma GPU layers", self.preprocess_gpu_layers_var),
+        ])
+        ttk.Checkbutton(
+            settings, text="Force rebuild existing cache entries",
+            variable=self.preprocess_force_var,
+        ).pack(anchor="w", pady=(8, 0))
+
+        controls = ttk.Frame(wrap)
+        controls.grid(row=3, column=0, sticky="ew", pady=(0, 10))
+        self.preprocess_start_button = ttk.Button(
+            controls, text="▶  Run preprocessing", style="Accent.TButton",
+            command=self.start_preprocessing,
+        )
+        self.preprocess_start_button.pack(side="left", fill="x", expand=True, padx=(0, 5))
+        self.preprocess_stop_button = ttk.Button(
+            controls, text="■  Stop preprocessing", style="Stop.TButton",
+            command=self.stop_preprocessing, state="disabled",
+        )
+        self.preprocess_stop_button.pack(side="left", padx=(5, 0))
+        self.preprocess_status = ttk.Label(wrap, text="Idle")
+        self.preprocess_status.grid(row=4, column=0, sticky="w", pady=(0, 6))
+
+        log_panel = self._panel(wrap, "Preprocessing output")
+        log_panel.grid(row=5, column=0, sticky="nsew")
+        wrap.rowconfigure(5, weight=1)
+        log_panel.rowconfigure(0, weight=1)
+        log_panel.columnconfigure(0, weight=1)
+        log_frame = ttk.Frame(log_panel, style="Panel.TFrame")
+        log_frame.pack(fill="both", expand=True)
+        self.preprocess_log = tk.Text(
+            log_frame, bg="#0D1015", fg="#C6CEDA", insertbackground=TEXT,
+            relief="flat", wrap="word", font=MONO, height=12, padx=9, pady=8,
+        )
+        self._attach_edit_menu(self.preprocess_log, readonly=True)
+        scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.preprocess_log.yview)
+        self.preprocess_log.configure(yscrollcommand=scroll.set, state="disabled")
+        self.preprocess_log.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+    def _append_preprocess_log(self, message: str):
+        self.preprocess_log.configure(state="normal")
+        self.preprocess_log.insert("end", message.rstrip() + "\n")
+        lines = int(self.preprocess_log.index("end-1c").split(".")[0])
+        if lines > 500:
+            self.preprocess_log.delete("1.0", f"{lines - 400}.0")
+        self.preprocess_log.see("end")
+        self.preprocess_log.configure(state="disabled")
+
+    def _build_preprocess_command(self) -> list[str]:
+        dataset = Path(self.preprocess_dataset_var.get().strip())
+        if not dataset.is_dir():
+            raise ValueError("Select an existing preprocessing dataset folder.")
+        width = int(self.preprocess_width_var.get())
+        height = int(self.preprocess_height_var.get())
+        limit = int(self.preprocess_limit_var.get())
+        gpu_layers = int(self.preprocess_gpu_layers_var.get())
+        if width < 32 or height < 32 or width % 32 or height % 32:
+            raise ValueError("Preprocessing width and height must be multiples of 32.")
+        if limit < 0 or gpu_layers < 0:
+            raise ValueError("Image limit and Gemma GPU layers cannot be negative.")
+
+        paths = [
+            Path(self.preprocess_vae_var.get().strip()),
+            Path(self.preprocess_gemma_var.get().strip()),
+            Path(self.preprocess_projection_var.get().strip()),
+            Path(self.preprocess_gguf_var.get().strip()),
+        ]
+        labels = ["Video VAE", "Gemma GGUF", "Connector projection", "Sulphur GGUF"]
+        for label, path in zip(labels, paths):
+            if not path.is_file():
+                raise ValueError(f"{label} file not found:\n{path}")
+
+        command = [
+            sys.executable, str(PREPROCESSOR),
+            "--dataset-root", str(dataset),
+            "--latents-dir", self.preprocess_latents_var.get().strip(),
+            "--conditioning-dir", self.preprocess_conditioning_var.get().strip(),
+            "--width", str(width), "--height", str(height),
+            "--vae", str(paths[0]), "--gemma", str(paths[1]),
+            "--projection", str(paths[2]), "--gguf", str(paths[3]),
+            "--gpu-layers", str(gpu_layers), "--limit", str(limit),
+        ]
+        if self.preprocess_force_var.get():
+            command.append("--force")
+        return command
+
+    def start_preprocessing(self):
+        if self.preprocess_proc and self.preprocess_proc.poll() is None:
+            return
+        if self.proc and self.proc.poll() is None:
+            messagebox.showwarning(
+                "Training is running",
+                "Stop training before preprocessing. Both operations use the GPU and model assets.",
+            )
+            return
+        if not PREPROCESSOR.is_file():
+            messagebox.showerror("Preprocessor not found", f"Could not find:\n{PREPROCESSOR}")
+            return
+        try:
+            command = self._build_preprocess_command()
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Check preprocessing settings", str(exc))
+            return
+
+        self._append_preprocess_log("COMMAND: " + subprocess.list2cmdline(command))
+        self._append_preprocess_log("Launching preprocessing…")
+        creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        try:
+            self.preprocess_proc = subprocess.Popen(
+                command, cwd=str(ROOT), stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                errors="replace", bufsize=1, creationflags=creationflags,
+            )
+        except OSError as exc:
+            messagebox.showerror("Preprocessing launch failed", str(exc))
+            return
+        self.preprocess_status.configure(text="Running")
+        self.preprocess_start_button.configure(state="disabled")
+        self.preprocess_stop_button.configure(state="normal")
+        threading.Thread(target=self._read_preprocess_output, daemon=True).start()
+
+    def _read_preprocess_output(self):
+        process = self.preprocess_proc
+        if process is None or process.stdout is None:
+            return
+        for line in process.stdout:
+            self.preprocess_events.put(("line", line.rstrip("\r\n")))
+        self.preprocess_events.put(("exit", process.wait()))
+
+    def _poll_preprocess_events(self):
+        processed = 0
+        try:
+            while processed < 100:
+                kind, value = self.preprocess_events.get_nowait()
+                processed += 1
+                if kind == "line":
+                    self._append_preprocess_log(value)
+                    try:
+                        payload = json.loads(value)
+                    except (json.JSONDecodeError, TypeError):
+                        continue
+                    if isinstance(payload, dict) and payload.get("event") == "block_progress":
+                        stage = payload.get("stage", "Preprocessing")
+                        image = payload.get("image")
+                        sample = payload.get("sample")
+                        total = payload.get("total")
+                        detail = f" · {image}" if image else ""
+                        if sample is not None and total is not None:
+                            detail += f" · sample {sample + 1}/{total}"
+                        self.preprocess_status.configure(text=f"{stage}{detail}")
+                    elif isinstance(payload, dict) and payload.get("status") == "ok":
+                        self.preprocess_status.configure(text="Completed successfully")
+                    elif isinstance(payload, dict) and payload.get("status") == "error":
+                        self.preprocess_status.configure(text="Failed")
+                elif kind == "exit":
+                    self.preprocess_start_button.configure(state="normal")
+                    self.preprocess_stop_button.configure(state="disabled")
+                    self.preprocess_status.configure(
+                        text="Completed successfully" if value == 0 else f"Exited with code {value}"
+                    )
+                    self.preprocess_proc = None
+        except queue.Empty:
+            pass
+        self.root.after(100, self._poll_preprocess_events)
+
+    def stop_preprocessing(self):
+        if self.preprocess_proc and self.preprocess_proc.poll() is None:
+            if messagebox.askyesno(
+                "Stop preprocessing?",
+                "This terminates the current preprocessing process. Completed cache files remain available.",
+            ):
+                self.preprocess_proc.terminate()
+                self._append_preprocess_log("Stop requested. Completed cache files are preserved.")
 
     def _number_grid(self, parent, items):
         grid = ttk.Frame(parent, style="Panel.TFrame")
@@ -429,6 +660,12 @@ class TrainerGUI:
         return command
 
     def start_training(self):
+        if self.preprocess_proc and self.preprocess_proc.poll() is None:
+            messagebox.showwarning(
+                "Preprocessing is running",
+                "Stop preprocessing before training. Both operations use the GPU and model assets.",
+            )
+            return
         if self.proc and self.proc.poll() is None:
             return
         if not TRAINER.is_file():
