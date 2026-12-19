@@ -1,3 +1,4 @@
+"""GGUF frozen-linear autograd and CPU-master LoRA. Read TODO.md/dev_notes.md first."""
 from __future__ import annotations
 
 from typing import Any, Callable, Sequence
