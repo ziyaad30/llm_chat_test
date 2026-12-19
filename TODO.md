@@ -176,3 +176,7 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Add right-click Copy/Select all to the read-only live event log, plus Ctrl+A selection support.
 - [x] Rename the RAM metric to "TRAINER PROCESS RSS": it reports the child trainer's RSS from its own process, not combined GUI + trainer memory or total system RAM.
 - [ ] Later investigate the higher observed memory footprint when launched from the GUI. Compare the GUI parent and trainer child process RSS separately against the command-line run, and verify whether the trim events reflect only the trainer child's working set.
+
+
+- [x] Add a dedicated preprocessing tab to the Tkinter GUI, reusing the existing CLI preprocessor.
+- [ ] Run and validate preprocessing-tab controls and subprocess lifecycle in the user's Windows CUDA environment.
