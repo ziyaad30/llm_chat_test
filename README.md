@@ -38,7 +38,7 @@ The preparation step reads each image and its caption and creates the files need
 Run this from the repository folder:
 
 ```powershell
-python scripts/preprocess_image_dataset.py --dataset-root "C:\\Users\\User\\PycharmProjects\\anotherVideo\\captioned_feet"
+python scripts/preprocess_image_dataset.py --dataset-root "C:\\path\\to\\your\\dataset"
 ```
 
 Replace the example folder path with the location of your own image collection.
