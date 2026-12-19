@@ -150,9 +150,37 @@ def main() -> None:
     started = time.perf_counter()
 
     records = load_cached_records(args, gguf_path)
+
+    def progress(stage, *values, **fields):
+        memory = {
+            "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
+            "vram_allocated_bytes": int(torch.cuda.memory_allocated(device)),
+            "vram_reserved_bytes": int(torch.cuda.memory_reserved(device)),
+        }
+        if stage == "block_reload":
+            block_id, completed, total, phase, reload_total = values
+            payload = {
+                "event": "block_progress", "stage": phase, "block_id": block_id,
+                "completed": completed, "total": total,
+                "percent": round(100.0 * completed / max(1, total), 2),
+                "reload_calls_total": reload_total, **memory,
+            }
+        elif stage == "working_set_trim":
+            block_id, count, interval, phase, before, after = values
+            payload = {
+                "event": "block_progress", "stage": stage, "block_id": block_id,
+                "trim_events": count, "trim_interval": interval, "phase": phase,
+                "rss_before_trim_bytes": before, "rss_after_trim_bytes": after,
+                "rss_released_bytes": max(0, before - after), **memory,
+            }
+        else:
+            payload = {"event": "block_progress", "stage": stage, **fields, **memory}
+        print(json.dumps(payload, separators=(",", ":")), flush=True)
+
     bank = StreamingVideoLoRABank(
         gguf_path, block_ids=args.blocks, rank=args.rank, alpha=float(args.rank),
-        compute_dtype=torch.float16, trim_interval=args.trim_interval,
+        compute_dtype=torch.float16, progress_callback=progress,
+        trim_interval=args.trim_interval,
     )
     output_head = GGUFVideoOutputHead(gguf_path, device=device, compute_dtype=torch.float16)
     optimizer = torch.optim.AdamW(list(bank.parameters()), lr=args.lr, weight_decay=0.0)
@@ -189,7 +217,7 @@ def main() -> None:
                         image_latent=sample["latent"],
                         projected_text_context=sample["context"],
                         bank=bank, optimizer=optimizer, output_head=output_head,
-                        device=device, block_ids=args.blocks,
+                        device=device, block_ids=args.blocks, progress_callback=progress,
                         zero_grad=False, optimizer_step=False,
                         loss_scale=1.0 / len(group),
                     )
@@ -209,7 +237,7 @@ def main() -> None:
                     })
                     log_file.flush()
                     print(json.dumps({
-                        "event": "training_progress", "epoch": epoch,
+                        "event": "block_progress", "stage": "training_progress", "epoch": epoch,
                         "optimizer_step": optimizer_updates + 1,
                         "micro_step": micro_steps, "micro_steps_in_update": len(group),
                         "image": sample["image"], "loss": result.loss,
@@ -224,7 +252,7 @@ def main() -> None:
                 optimizer.step()
                 optimizer_updates += 1
                 print(json.dumps({
-                    "event": "optimizer_update_complete", "epoch": epoch,
+                    "event": "block_progress", "stage": "optimizer_update_complete", "epoch": epoch,
                     "optimizer_step": optimizer_updates,
                     "micro_steps": len(group),
                     "mean_group_loss": sum(item.loss for item in group_results) / len(group_results),
