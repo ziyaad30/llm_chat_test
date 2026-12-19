@@ -59,11 +59,7 @@ The runner prints concise JSON progress for GGUF loading, dequantization, forwar
 
 The user's GTX 1650 run passed: exact dense-reference parity, finite input/LoRA gradients, and nonzero updates for every q/k/v/output/gate LoRA factor. This validates only the small self-attention slice, not a complete transformer block.
 
-```bash
-python scripts/validate_video_self_attention.py
-```
-
-Defaults use block 0, four video tokens (1 frame × 2 × 2 latent grid), rank 2, three optimizer steps, and CUDA FP16 compute when available. The runner first compares the LoRA-wrapped zero-adapter output against a dense real-GGUF reference, then checks backward gradients and confirms optimizer updates. It reports per-step progress and RAM/VRAM measurements. Override with `--gguf PATH`, `--block N`, `--steps N`, or the geometry options. Peak RSS was about 1.37 GB and peak CUDA allocation about 120.5 MB. This remains a video self-attention slice, not a complete transformer block.
+The integration runner remains available at `scripts/validate_video_self_attention.py`. The user's run used block 0, four video tokens (1 frame × 2 × 2 latent grid), rank 2 and three optimizer steps. Peak RSS was about 1.37 GB and peak CUDA allocation about 120.5 MB. This remains a video self-attention slice, not a complete transformer block.
 
 
 ## Audio training scope
