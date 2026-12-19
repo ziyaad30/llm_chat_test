@@ -21,6 +21,7 @@ DEFAULT_GGUF = ROOT / "models" / "diffusion_models" / "sulphur-2-distilled-Q4_K_
 DOCUMENTED_GGUF = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\diffusion_models\sulphur-2-distilled-Q4_K_M.gguf")
 
 from trainer.image_training_step import run_still_image_training_step
+from trainer.image_text_conditioning import encode_video_prompt_v23
 from trainer.video_output_head import GGUFVideoOutputHead
 from trainer.video_streaming import StreamingVideoLoRABank
 
@@ -46,6 +47,7 @@ def main() -> None:
     parser.add_argument("--gguf", type=Path, default=None, help="Optional explicit Sulphur GGUF path.")
     parser.add_argument("--latent", help="Optional cached image latent .pt: [1,128,1,H/32,W/32], CPU FP32.")
     parser.add_argument("--text-context", help="Optional already-projected frozen text context .pt: [1,K,4096].")
+    parser.add_argument("--prompt", help="Run real Gemma capture and LTX-2.3 video connector for this caption instead of loading --text-context.")
     parser.add_argument("--blocks", nargs="+", type=int, default=[0])
     parser.add_argument("--rank", type=int, default=2)
     parser.add_argument("--lr", type=float, default=1e-4)
@@ -68,10 +70,12 @@ def main() -> None:
         latent = torch.randn((1, 128, 1, 1, 2), dtype=torch.float32)
     if latent.device.type != "cpu":
         latent = latent.cpu()
-    text_context = load_tensor(args.text_context, "text_context")
-    if text_context is None:
+    if args.prompt and args.text_context:
+        raise ValueError("--prompt and --text-context are mutually exclusive")
+    text_context = None if args.prompt else load_tensor(args.text_context, "text_context")
+    if text_context is None and not args.prompt:
         text_context = torch.randn((1, args.context_tokens, 4096), dtype=torch.float32)
-    if text_context.device.type != "cpu":
+    if text_context is not None and text_context.device.type != "cpu":
         text_context = text_context.cpu()
 
     # Two spatial tokens avoid degenerate one-token self-attention gradients.
@@ -97,9 +101,19 @@ def main() -> None:
                 "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
                 "vram_allocated_bytes": int(torch.cuda.memory_allocated(device)),
             }, separators=(",", ":")), flush=True)
-        elif stage in ("patchify_complete", "adaln_complete"):
-            print(json.dumps({"event": "block_progress", "stage": stage, **fields},
+        else:
+            print(json.dumps({"event": "block_progress", "stage": stage,
+                              **fields,
+                              "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
+                              "vram_allocated_bytes": int(torch.cuda.memory_allocated(device)),
+                              "vram_reserved_bytes": int(torch.cuda.memory_reserved(device))},
                              separators=(",", ":")), flush=True)
+
+    if args.prompt:
+        text_context = encode_video_prompt_v23(args.prompt, gguf_path=gguf_path,
+                                               progress_callback=progress)
+        text_context = text_context.detach().to(device="cpu", dtype=torch.float32)
+    assert text_context is not None
 
     bank = StreamingVideoLoRABank(
         gguf_path, block_ids=args.blocks, rank=args.rank, alpha=float(args.rank),
@@ -150,7 +164,7 @@ def main() -> None:
         "status": "ok", "test": "real_gguf_still_image_training_step",
         "gguf_path": str(gguf_path.resolve()), "blocks": args.blocks,
         "latent_shape": list(latent.shape), "text_context_shape": list(text_context.shape),
-        "text_context_source": "cached_projected_tensor" if args.text_context else "synthetic",
+        "text_context_source": "real_gemma_video_connector" if args.prompt else ("cached_projected_tensor" if args.text_context else "synthetic"),
         "timestep_conditioning_source": "real_gguf_adaln_single",
         "device": str(device), "compute_dtype": "torch.float16",
         "trainable_parameters": sum(parameter.numel() for parameter in parameters),
@@ -161,7 +175,7 @@ def main() -> None:
         "vram_reserved_bytes": int(torch.cuda.max_memory_reserved(device)),
         "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
         "elapsed_seconds": round(time.perf_counter() - started, 4),
-        "scope": "real_gguf_patchify_adaln_video_blocks_output_head_flow_loss_and_lora_optimizer; Gemma_connector_not_yet_integrated",
+        "scope": "real_gguf_patchify_adaln_video_blocks_output_head_flow_loss_and_lora_optimizer; " + ("live_gemma_capture_and_video_connector" if args.prompt else "cached_or_synthetic_text_context"),
     }
     print(json.dumps(result, separators=(",", ":")))
 
