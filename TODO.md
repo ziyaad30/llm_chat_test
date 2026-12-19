@@ -116,3 +116,5 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Keep the separate atomic PyTorch `training_state.pt` for AdamW/RNG/resume state; do not use it as an inference adapter.
 - [x] Fail export if any trainable LoRA factor cannot be mapped, preventing a silently incomplete adapter.
 - [ ] Hardware-validate SafeTensors export and open it with the reusable inference `LoRAStore` to verify discovered targets and projection parity.
+
+- [x] Include the optional video text-cross-attention gate projection (`attn2.to_gate_logits`) in the inference-compatible export mapping and correct the final JSON result formatting.
