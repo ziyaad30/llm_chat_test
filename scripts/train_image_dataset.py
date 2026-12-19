@@ -1,0 +1,261 @@
+"""Train the cached still-image dataset with streamed Sulphur 2 video LoRA.
+Read TODO.md and dev_notes.md before changing this script.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import random
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+import psutil
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from inference.lite_video.management.settings import (
+    CONNECTOR_PROJECTION, GEMMA_GGUF, LTX_GGUF, VIDEO_VAE,
+)
+from scripts.preprocess_image_dataset import (
+    cache_key, file_fingerprint, load_dataset, metadata_matches,
+)
+from trainer.image_training_step import run_still_image_training_step
+from trainer.video_output_head import GGUFVideoOutputHead
+from trainer.video_streaming import StreamingVideoLoRABank
+
+
+def load_tensor(path: Path, key: str | None = None) -> torch.Tensor:
+    value = torch.load(path, map_location="cpu", weights_only=True)
+    if isinstance(value, dict):
+        if key is not None and key in value:
+            value = value[key]
+        elif len(value) == 1:
+            value = next(iter(value.values()))
+        else:
+            raise ValueError(f"tensor_file_requires_key:{key}:{path.name}")
+    if not isinstance(value, torch.Tensor):
+        raise TypeError(f"file_does_not_contain_tensor:{path}")
+    return value
+
+
+def resolve_gguf(explicit: Path | None) -> Path:
+    documented = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\diffusion_models\sulphur-2-distilled-Q4_K_M.gguf")
+    candidate = explicit or (ROOT / "models" / "diffusion_models" / "sulphur-2-distilled-Q4_K_M.gguf")
+    if not candidate.is_file() and explicit is None:
+        candidate = documented
+    if not candidate.is_file():
+        raise FileNotFoundError(f"sulphur_gguf_not_found:{candidate}")
+    return candidate.resolve()
+
+
+def load_cached_records(args, gguf_path: Path) -> list[dict]:
+    records = load_dataset(args.dataset_root)
+    if args.limit:
+        records = records[:args.limit]
+    model_fingerprints = {
+        "video_vae": file_fingerprint(args.vae),
+        "gemma": file_fingerprint(args.gemma),
+        "projection": file_fingerprint(args.projection),
+        "sulphur_gguf": file_fingerprint(gguf_path),
+    }
+    latent_dir = args.latents_dir.resolve()
+    context_dir = args.conditioning_dir.resolve()
+    expected_latent_shape = [1, 128, 1, args.height // 32, args.width // 32]
+    ready = []
+    for record in records:
+        key = cache_key(record["relative_image"])
+        latent_path = latent_dir / f"{key}.pt"
+        context_path = context_dir / f"{key}.pt"
+        metadata_path = context_dir / f"{key}.json"
+        stat = record["image"].stat()
+        image_fingerprint = {"size_bytes": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+        import hashlib
+        caption_hash = hashlib.sha256(record["caption"].encode("utf-8")).hexdigest()
+        if not metadata_matches(
+            metadata_path, latent_path, context_path, record["image"], caption_hash,
+            image_fingerprint, model_fingerprints, args.width, args.height,
+        ):
+            raise RuntimeError(f"stale_or_missing_cache_pair:{record['relative_image']}")
+        latent = load_tensor(latent_path)
+        context = load_tensor(context_path, "text_context")
+        if list(latent.shape) != expected_latent_shape:
+            raise ValueError(f"latent_shape_mismatch:{record['relative_image']}:{list(latent.shape)}")
+        if latent.device.type != "cpu" or latent.dtype != torch.float32 or not bool(torch.isfinite(latent).all()):
+            raise ValueError(f"latent_must_be_finite_cpu_fp32:{record['relative_image']}")
+        if context.ndim != 3 or context.shape[0] != 1 or context.shape[-1] != 4096:
+            raise ValueError(f"text_context_shape_invalid:{record['relative_image']}:{list(context.shape)}")
+        if context.device.type != "cpu" or context.dtype != torch.float32 or not bool(torch.isfinite(context).all()):
+            raise ValueError(f"text_context_must_be_finite_cpu_fp32:{record['relative_image']}")
+        ready.append({
+            "image": record["relative_image"],
+            "latent": latent.contiguous(),
+            "context": context.contiguous(),
+        })
+        print(json.dumps({
+            "event": "cache_pair_validated", "sample": len(ready),
+            "total": len(records), "image": record["relative_image"],
+            "latent_shape": expected_latent_shape,
+            "context_shape": list(context.shape),
+        }, separators=(",", ":")), flush=True)
+    if not ready:
+        raise RuntimeError("no_training_records_selected")
+    return ready
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset-root", type=Path, required=True)
+    parser.add_argument("--gguf", type=Path, default=None)
+    parser.add_argument("--latents-dir", type=Path, default=ROOT / "cached_latents")
+    parser.add_argument("--conditioning-dir", type=Path, default=ROOT / "cached_conditioning")
+    parser.add_argument("--vae", type=Path, default=VIDEO_VAE)
+    parser.add_argument("--gemma", type=Path, default=GEMMA_GGUF)
+    parser.add_argument("--projection", type=Path, default=CONNECTOR_PROJECTION)
+    parser.add_argument("--width", type=int, default=768)
+    parser.add_argument("--height", type=int, default=768)
+    parser.add_argument("--limit", type=int, default=20,
+                        help="Maximum sorted dataset records; default trains on the first 20 only.")
+    parser.add_argument("--epochs", type=int, default=1)
+    parser.add_argument("--gradient-accumulation", type=int, default=1,
+                        help="Number of sequential single-image microsteps per optimizer update.")
+    parser.add_argument("--blocks", nargs="+", type=int, default=[0],
+                        help="Video block IDs to train; default [0] for the first dataset integration run.")
+    parser.add_argument("--rank", type=int, default=2)
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--trim-interval", type=int, default=7)
+    parser.add_argument("--seed", type=int, default=1234)
+    parser.add_argument("--loss-log", type=Path, default=ROOT / "training_runs" / "loss_history.csv")
+    args = parser.parse_args()
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("cuda_required")
+    if args.epochs < 1 or args.gradient_accumulation < 1 or args.limit < 0:
+        raise ValueError("epochs_and_gradient_accumulation_must_be_positive_limit_nonnegative")
+    if args.width < 32 or args.height < 32 or args.width % 32 or args.height % 32:
+        raise ValueError("width_and_height_must_be_positive_multiples_of_32")
+
+    gguf_path = resolve_gguf(args.gguf)
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    torch.cuda.manual_seed_all(args.seed)
+    device = torch.device("cuda")
+    torch.cuda.reset_peak_memory_stats(device)
+    started = time.perf_counter()
+
+    records = load_cached_records(args, gguf_path)
+    bank = StreamingVideoLoRABank(
+        gguf_path, block_ids=args.blocks, rank=args.rank, alpha=float(args.rank),
+        compute_dtype=torch.float16, trim_interval=args.trim_interval,
+    )
+    output_head = GGUFVideoOutputHead(gguf_path, device=device, compute_dtype=torch.float16)
+    optimizer = torch.optim.AdamW(list(bank.parameters()), lr=args.lr, weight_decay=0.0)
+
+    args.loss_log.parent.mkdir(parents=True, exist_ok=True)
+    write_header = not args.loss_log.exists() or args.loss_log.stat().st_size == 0
+    rolling = deque(maxlen=10)
+    run_started = time.perf_counter()
+    optimizer_updates = 0
+    micro_steps = 0
+    with args.loss_log.open("a", newline="", encoding="utf-8") as log_file:
+        writer = csv.DictWriter(log_file, fieldnames=[
+            "epoch", "optimizer_step", "micro_step", "image", "loss",
+            "rolling_loss_10", "sigma", "timestep", "token_count",
+        ])
+        if write_header:
+            writer.writeheader()
+            log_file.flush()
+
+        for epoch in range(1, args.epochs + 1):
+            order = list(range(len(records)))
+            random.shuffle(order)
+            groups = [
+                order[i:i + args.gradient_accumulation]
+                for i in range(0, len(order), args.gradient_accumulation)
+            ]
+            for group in groups:
+                optimizer.zero_grad(set_to_none=True)
+                group_results = []
+                for index in group:
+                    sample = records[index]
+                    result = run_still_image_training_step(
+                        gguf_path=gguf_path,
+                        image_latent=sample["latent"],
+                        projected_text_context=sample["context"],
+                        bank=bank, optimizer=optimizer, output_head=output_head,
+                        device=device, block_ids=args.blocks,
+                        zero_grad=False, optimizer_step=False,
+                        loss_scale=1.0 / len(group),
+                    )
+                    micro_steps += 1
+                    rolling.append(result.loss)
+                    group_results.append(result)
+                    writer.writerow({
+                        "epoch": epoch,
+                        "optimizer_step": optimizer_updates + 1,
+                        "micro_step": micro_steps,
+                        "image": sample["image"],
+                        "loss": f"{result.loss:.8f}",
+                        "rolling_loss_10": f"{sum(rolling) / len(rolling):.8f}",
+                        "sigma": f"{result.sigma:.8f}",
+                        "timestep": result.timestep,
+                        "token_count": result.token_count,
+                    })
+                    log_file.flush()
+                    print(json.dumps({
+                        "event": "training_progress", "epoch": epoch,
+                        "optimizer_step": optimizer_updates + 1,
+                        "micro_step": micro_steps, "micro_steps_in_update": len(group),
+                        "image": sample["image"], "loss": result.loss,
+                        "rolling_loss_10": sum(rolling) / len(rolling),
+                        "sigma": result.sigma, "timestep": result.timestep,
+                        "token_count": result.token_count,
+                        "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
+                        "vram_allocated_bytes": int(torch.cuda.memory_allocated(device)),
+                        "vram_reserved_bytes": int(torch.cuda.memory_reserved(device)),
+                    }, separators=(",", ":")), flush=True)
+
+                optimizer.step()
+                optimizer_updates += 1
+                print(json.dumps({
+                    "event": "optimizer_update_complete", "epoch": epoch,
+                    "optimizer_step": optimizer_updates,
+                    "micro_steps": len(group),
+                    "mean_group_loss": sum(item.loss for item in group_results) / len(group_results),
+                }, separators=(",", ":")), flush=True)
+
+    torch.cuda.synchronize(device)
+    result = {
+        "status": "ok", "test": "train_cached_still_image_dataset",
+        "dataset_root": str(args.dataset_root.resolve()),
+        "records": len(records), "epochs": args.epochs,
+        "micro_steps": micro_steps, "optimizer_updates": optimizer_updates,
+        "gradient_accumulation": args.gradient_accumulation,
+        "blocks": args.blocks, "trainable_parameters": sum(p.numel() for p in bank.parameters()),
+        "loss_log": str(args.loss_log.resolve()),
+        "working_set_trim_interval": args.trim_interval,
+        "working_set_trim_events": bank.trim_events,
+        "peak_vram_allocated_bytes": int(torch.cuda.max_memory_allocated(device)),
+        "peak_vram_reserved_bytes": int(torch.cuda.max_memory_reserved(device)),
+        "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
+        "elapsed_seconds": round(time.perf_counter() - started, 3),
+        "scope": "cached_cpu_fp32_latents_and_contexts; sequential_single_image_microsteps; gradient_accumulation; video_only_lora",
+    }
+    print(json.dumps(result, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(json.dumps({
+            "status": "error", "test": "train_cached_still_image_dataset",
+            "error_type": type(error).__name__, "error": str(error)[:300],
+        }, separators=(",", ":")))
+        raise SystemExit(1)
