@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-from typing import Callable, Sequence
+from typing import Any, Callable, Sequence
 
 import torch
 from torch import nn
 import torch.nn.functional as F
 
 
-DequantFn = Callable[[torch.Tensor, str, Sequence[int], torch.device], torch.Tensor]
+DequantFn = Callable[[Any, Any, Sequence[int], torch.device], torch.Tensor]
 
 
 class FrozenGGUFLinearFn(torch.autograd.Function):
     """Frozen quantized linear projection with transient weight materialization.
 
-    qweight_cpu is retained as a CPU tensor reference. dequant_fn receives the
+    qweight_cpu is retained as a CPU tensor/NumPy mmap view reference. dequant_fn receives the
     quantized tensor, GGUF type, (out_features, in_features), and target device.
     It must return a dense matrix in standard PyTorch Linear orientation.
     """
@@ -76,8 +76,10 @@ class GGUFLoraLinear(nn.Module):
         compute_dtype: torch.dtype = torch.float16,
     ):
         super().__init__()
-        if qweight_cpu.device.type != "cpu":
+        if isinstance(qweight_cpu, torch.Tensor) and qweight_cpu.device.type != "cpu":
             raise ValueError("Quantized GGUF storage must remain on CPU.")
+        if not isinstance(qweight_cpu, (torch.Tensor, __import__("numpy").ndarray)):
+            raise TypeError("qweight_cpu must be a CPU tensor or GGUF NumPy view.")
         if rank < 1:
             raise ValueError("rank must be positive.")
 
