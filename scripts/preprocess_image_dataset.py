@@ -111,7 +111,7 @@ def metadata_matches(
     width: int,
     height: int,
 ) -> bool:
-    if not latent_path.is_file() or not context_path.is_file() or not metadata_path.is_file():
+    if (not latent_path.is_file() or not latent_path.with_suffix(".json").is_file()\n            or not context_path.is_file() or not metadata_path.is_file()):
         return False
     try:
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
