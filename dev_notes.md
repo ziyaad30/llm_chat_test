@@ -8,6 +8,10 @@ This is an independent Python/CUDA training-engine project. The `lite_video` rep
 ## Desktop GUI scope
 A lightweight native Tkinter desktop front end (`beta_train_gui.py`) is an approved exception to the original CLI-only scope. It must launch `scripts/train_image_dataset.py` as a subprocess and must not duplicate training logic. Keep the interface local/native; do not add Flask, Gradio, a web server, browser UI, chat backend or image-upload application.
 
+The GUI exposes a user-selected total target epoch count, the exact checkpoint file used for resume, and an adapter filename/prefix. The adapter value is passed through to the trainer's existing numbered snapshot logic; for example `feet_lora.safetensors` yields `feet_lora_001.safetensors`, `feet_lora_002.safetensors`, and so on. When resuming, `--epochs` is the final target epoch, not a count of additional epochs.
+
+The stdout reader runs on a daemon thread and communicates through a queue. Tk processes a bounded batch of events per timer tick so sustained block-progress output cannot monopolize the GUI event loop.
+
 The GUI consumes newline-delimited JSON progress events. Keep fine-grained LoRA-bank initialization, forward/backward block reload, sample, optimizer-update, checkpoint and RAM/VRAM events machine-readable. Do not make GUI progress look more granular than the trainer events actually support.
 
 ## No web application
