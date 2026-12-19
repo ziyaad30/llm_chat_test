@@ -31,7 +31,12 @@ class StreamingVideoLoRABank:
         self.rank, self.alpha = int(rank), float(alpha)
         self.compute_dtype = compute_dtype
         self._parameters: dict[int, dict[str, nn.Parameter]] = {}
+        self._reload_calls = 0
         self._initialize_cpu_master_bank()
+
+    @property
+    def reload_calls(self) -> int:
+        return self._reload_calls
 
     def _new_block(self, block_id: int) -> GGUFVideoTransformerBlock:
         return GGUFVideoTransformerBlock(
@@ -79,6 +84,7 @@ class StreamingVideoLoRABank:
         masters = self._parameters[block_id]
 
         def reload_and_run(x, context, modulation, bounds):
+            self._reload_calls += 1
             active = self._new_block(block_id)
             try:
                 self._inject(active, masters)
