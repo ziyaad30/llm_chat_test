@@ -68,6 +68,14 @@ def run_still_image_training_step(
         gguf_path, float(sigmas.item()), device=target,
         compute_dtype=bank.compute_dtype,
     )
+    # compute_video_adaln is inference-only. Its outputs are consumed by
+    # checkpointed/autograd-tracked operations below, so clone them while
+    # inference mode is explicitly disabled to create ordinary tensors.
+    with torch.inference_mode(False):
+        modulation = modulation.clone()
+        output_embedding = output_embedding.clone()
+    if torch.is_inference(modulation) or torch.is_inference(output_embedding):
+        raise RuntimeError("adaln_outputs_must_be_autograd_safe_tensors")
     if progress_callback is not None:
         progress_callback(
             "adaln_complete", sigma=float(sigmas.item()),
