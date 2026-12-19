@@ -49,3 +49,12 @@ Pause for user input only when a genuinely blocking missing requirement, destruc
 `trainer/video_attention.py` now provides a real-GGUF video self-attention module for one Sulphur block: q/k/v and output LoRA projections, optional gate projection, frozen checkpoint Q/K RMS weights, latent-grid split RoPE, and PyTorch scaled-dot-product attention. `scripts/validate_video_self_attention.py` compares its zero-LoRA output to a dense reference assembled from the same real GGUF tensors, then runs repeated backward/Adam steps and reports memory/timing.
 
 This is an implementation milestone only. Do not mark its numerical parity, backward, optimizer, or GTX1650 memory behavior as validated until the user supplies a successful runner result. After a successful result, continue automatically to the next missing component (video text cross-attention / audio self-attention, then AV attention and FFN) without asking for permission to proceed.
+
+
+## Video self-attention hardware result
+
+The user supplied a successful GTX 1650 result for `scripts/validate_video_self_attention.py`: exact dense-reference parity (max absolute error 0.0), finite gradients and nonzero updates for q/k/v/output/gate LoRA A/B factors over three Adam steps. Peak RSS was 1,367,998,464 bytes and peak CUDA allocation was 120,548,352 bytes. This validates only the tested four-token video self-attention slice.
+
+## Audio self-attention implementation
+
+`trainer/audio_attention.py` and `scripts/validate_audio_self_attention.py` now provide the next real-GGUF milestone: 2048-wide audio self-attention, 32 heads × 64, q/k/v/output and optional gate LoRA, Q/K RMS normalization, causal audio patchifier timing bounds, 1D split RoPE, SDPA, dense-reference forward parity, backward checks and repeated optimizer updates. Implementation is pushed; target-GPU validation is pending. After the user's successful audio result, continue directly to video text cross-attention and the remaining paired AV block components.
