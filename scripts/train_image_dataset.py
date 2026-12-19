@@ -158,6 +158,17 @@ def export_lora_safetensors(path: Path, *, bank, rank: int, alpha: float) -> int
     os.replace(temporary, path)
     return len(tensors)
 
+def next_adapter_snapshot_path(base_path: Path, optimizer_updates: int) -> Path:
+    """Return a unique numbered inference adapter path without overwriting earlier snapshots."""
+    base_path.parent.mkdir(parents=True, exist_ok=True)
+    index = max(1, int(optimizer_updates))
+    while True:
+        candidate = base_path.with_name(f"{base_path.stem}_{index:03d}{base_path.suffix}")
+        if not candidate.exists():
+            return candidate
+        index += 1
+
+
 def save_training_checkpoint(path: Path, *, bank, optimizer, epoch: int,
                             next_group_index: int, order: list[int] | None,
                             optimizer_updates: int, micro_steps: int,
@@ -395,9 +406,11 @@ def main() -> None:
                     next_epoch = epoch + 1
                     next_group_index = 0
                     next_order = None
+                adapter_path = next_adapter_snapshot_path(args.adapter, optimizer_updates)
                 adapter_tensor_count = export_lora_safetensors(
-                    args.adapter, bank=bank, rank=args.rank, alpha=float(args.rank),
+                    adapter_path, bank=bank, rank=args.rank, alpha=float(args.rank),
                 )
+                last_adapter_path = adapter_path
                 save_training_checkpoint(
                     args.checkpoint, bank=bank, optimizer=optimizer,
                     epoch=next_epoch, next_group_index=next_group_index,
