@@ -108,6 +108,9 @@ def run_still_image_training_step(
         raise RuntimeError("training_loss_non_finite")
     forward_seconds = time.perf_counter() - started
 
+    # Forward-only temporaries can now be reclaimed before checkpointed
+    # blocks are reconstructed in reverse order for backward.
+    bank.trim_before_backward()
     backward_started = time.perf_counter()
     bank.begin_backward_recompute()
     (loss * float(loss_scale)).backward()
