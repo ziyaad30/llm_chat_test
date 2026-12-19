@@ -301,3 +301,12 @@ Corrected `scripts/preprocess_image_dataset.py` to support both source layouts:
 2. If no manifest exists, scan root-level image files and require each image's same-stem `.txt` caption. Captions are read as UTF-8 with BOM support. No manifest is required or fabricated for this local flat source.
 
 The output JSON now reports `dataset_format` as `flat_image_caption_pairs` or `modal_manifest`. Hardware execution of this corrected local-folder path is pending.
+
+
+## First real 768×768 dataset sample — hardware pass — 2026-12-19
+
+The user ran the corrected flat-folder preprocessing command with `--limit 1` against `C:\\Users\\User\\PycharmProjects\\anotherVideo\\captioned_feet`. The preprocessor correctly selected `crossed_legs_feet_001.jpg` and its same-stem caption, exported the real LTX-2.3 image-VAE latent, then ran Gemma conditioning in a separate child process. Both cache artifacts were written under the trainer repository's `cached_latents/` and `cached_conditioning/` directories.
+
+The real Gemma conditioning result was finite CPU FP32 `[1,1024,4096]`, using Gemma 3's 49-layer capture, the LTX-2.3 aggregate projection and all eight streamed Sulphur 2 video connector blocks. CUDA conditioning peak was 1,034,813,952 bytes allocated and 1,151,336,448 bytes reserved; Gemma conditioning took 40.9624 seconds. The complete one-sample preprocessing run took 52.5 seconds at 768×768. The final process RSS was 131,760,128 bytes after the child process completed.
+
+This confirms the corrected flat-folder path, real 768×768 VAE export, real Gemma/video conditioning, and creation of both cache artifacts for one sample. It does **not** yet validate all 39 local pairs, the additional 20 historical Modal records, or training over the dataset. Next: run the same preprocessor command without `--limit 1` to process all records present in the local flat folder; then verify cache completeness before implementing dataset batching/gradient accumulation.
