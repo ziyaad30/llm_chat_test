@@ -242,3 +242,10 @@ The first hardware invocation failed before VAE loading with `ModuleNotFoundErro
 Updated `scripts/export_image_latents.py` to locate the checkout by walking the source image's parent directories and checking for the exact required file `engine/i2v_preprocess.py`. It also checks the known `WAN_VIDEO` and `pythonProject` locations as fallbacks. The selected checkout is inserted at the front of `sys.path` to avoid importing a conflicting `engine` package. An explicit `--inference-root` still overrides discovery. The VAE checkpoint path remains the one imported from the existing inference `management.settings.VIDEO_VAE`.
 
 This is a code correction only; it has not yet been hardware-run. After pulling the updated `trainer-dev` branch, rerun the same exporter command the user already issued. Do not change the image path or add a speculative module path.
+
+
+### 2026-12-19 — Correct lite_video checkout discovery for image latent export
+- Confirmed the source implementations on `ziyaad30/lite_video`, branch `standalone_sulphur2-dev`: `engine/i2v_preprocess.py`, `VAE/standalone_video_vae/runtime.py`, and `management/settings.py`.
+- Updated `scripts/export_image_latents.py` to check the conventional local clone path `C:\\Users\\User\\PycharmProjects\\lite_video` before the other fallback directories. The inference repo remains a read-only dependency; no VAE implementation is copied into the trainer.
+- The local path must be the root of the checked-out `lite_video` repository (the directory that directly contains `engine`, `VAE`, and `management`). A GitHub URL itself cannot be used as `sys.path`.
+- This path-discovery change is committed, but the exporter has not yet been hardware-run on the user's machine.
