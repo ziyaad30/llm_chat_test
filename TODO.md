@@ -233,3 +233,10 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [ ] Verify chart rendering and live CSV refresh in the user's Windows browser during a real training run.
 
 - [x] Preserve the active training image filename while block-level progress events update the current operation; verify on Windows during the next training run.
+
+
+## Backward-pass working-set trim progress display — investigate later
+- [ ] Reproduce the progress-bar reset to 0 during the backward pass when a `working_set_trim` event is emitted.
+- [ ] Treat `working_set_trim` as an activity/log event only; keep it visible in the activity log, but do not let it overwrite the live training progress, percentage, or active sample.
+- [ ] Confirm that the progress bar remains continuous before, during, and after backward-pass trims.
+- Scope note: the user reports this regression occurs only during the backward pass. Do not change the actual trim cadence or training behavior as part of the UI fix.
