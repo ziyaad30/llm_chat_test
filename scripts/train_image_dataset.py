@@ -184,6 +184,67 @@ def next_available_snapshot_index(adapter_base: Path, checkpoint_base: Path,
     return next_snapshot_pair_paths(adapter_base, checkpoint_base, start_index)[2]
 
 
+def retain_training_state_checkpoints(
+    checkpoint_base: Path,
+    keep_last: int,
+    *,
+    selected_checkpoint: Path | None = None,
+    selected_index: int | None = None,
+    newly_saved: Path | None = None,
+) -> dict:
+    """Retain numbered resume checkpoints for the selected filename prefix."""
+    import re
+
+    keep_last = int(keep_last)
+    if keep_last < 1:
+        raise ValueError("keep_last_training_states_must_be_at_least_one")
+    if checkpoint_base.suffix.lower() != ".pt":
+        return {"retained": 0, "removed": [], "errors": []}
+
+    numbered_pattern = re.compile(
+        rf"^{re.escape(checkpoint_base.stem)}_(\d{{3,}}){re.escape(checkpoint_base.suffix)}$",
+        re.IGNORECASE,
+    )
+    candidates: dict[Path, int] = {}
+    if checkpoint_base.parent.is_dir():
+        for path in checkpoint_base.parent.iterdir():
+            if path.is_file():
+                match = numbered_pattern.fullmatch(path.name)
+                if match:
+                    candidates[path] = int(match.group(1))
+
+    # Include a renamed, unnumbered resume file as the seed of its new series.
+    if selected_checkpoint is not None and selected_checkpoint.is_file():
+        candidates.setdefault(selected_checkpoint, max(0, int(selected_index or 0)))
+
+    if newly_saved is not None and newly_saved.is_file():
+        match = numbered_pattern.fullmatch(newly_saved.name)
+        if match:
+            candidates[newly_saved] = int(match.group(1))
+
+    ordered = sorted(
+        candidates.items(),
+        key=lambda item: (item[1], item[0].stat().st_mtime_ns, item[0].name),
+    )
+    keep_paths = {path for path, _ in ordered[-keep_last:]}
+    if newly_saved is not None and newly_saved.is_file() and newly_saved not in keep_paths:
+        keep_paths.add(newly_saved)
+        if len(keep_paths) > keep_last:
+            oldest = next(path for path, _ in ordered if path in keep_paths and path != newly_saved)
+            keep_paths.remove(oldest)
+
+    removed: list[str] = []
+    errors: list[str] = []
+    for path, _ in ordered:
+        if path in keep_paths:
+            continue
+        try:
+            path.unlink()
+            removed.append(str(path))
+        except OSError as exc:
+            errors.append(f"{path.name}:{type(exc).__name__}:{exc}")
+    return {"retained": len(keep_paths), "removed": removed, "errors": errors}
+
 
 def save_training_checkpoint(path: Path, *, bank, optimizer, epoch: int,
                             next_group_index: int, order: list[int] | None,
@@ -271,6 +332,8 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path,
                         default=ROOT / "training_runs" / "checkpoints" / "training_state_001.pt",
                         help="Snapshot filename/prefix; with --resume, select the exact checkpoint file.")
+    parser.add_argument("--keep-last-states", type=int, default=3,
+                        help="Number of newest resume-state .pt checkpoints to retain (default: 3).")
     parser.add_argument("--adapter", type=Path,
                         default=ROOT / "training_runs" / "adapters" / "adapter_001.safetensors",
                         help="Adapter snapshot filename/prefix; paired checkpoint uses the same index.")
@@ -282,6 +345,8 @@ def main() -> None:
         raise RuntimeError("cuda_required")
     if args.epochs < 1 or args.gradient_accumulation < 1 or args.limit < 0:
         raise ValueError("epochs_and_gradient_accumulation_must_be_positive_limit_nonnegative")
+    if args.keep_last_states < 1:
+        raise ValueError("keep_last_training_states_must_be_at_least_one")
     if args.width < 32 or args.height < 32 or args.width % 32 or args.height % 32:
         raise ValueError("width_and_height_must_be_positive_multiples_of_32")
 
@@ -363,6 +428,7 @@ def main() -> None:
     next_snapshot_index = next_available_snapshot_index(adapter_base, checkpoint_base, 1)
     last_checkpoint_path = None
     last_adapter_path = None
+    resume_checkpoint_seed_index = None
     if args.resume:
         saved = load_training_checkpoint(
             args.checkpoint, bank=bank, optimizer=optimizer,
@@ -378,6 +444,7 @@ def main() -> None:
         rolling.extend(float(value) for value in saved["rolling_losses"])
         dataset_extended = bool(saved["dataset_extended"])
         saved_snapshot_index = int(saved["snapshot_index"])
+        resume_checkpoint_seed_index = saved_snapshot_index
         saved_next_group_index = int(saved["next_group_index"])
         saved_order = saved["order"]
         del saved
@@ -501,6 +568,20 @@ def main() -> None:
                 )
                 next_snapshot_index = snapshot_index + 1
                 last_checkpoint_path = checkpoint_path
+                retention = retain_training_state_checkpoints(
+                    checkpoint_base,
+                    args.keep_last_states,
+                    selected_checkpoint=args.checkpoint if args.resume else None,
+                    selected_index=resume_checkpoint_seed_index,
+                    newly_saved=checkpoint_path,
+                )
+                print(json.dumps({
+                    "event": "block_progress", "stage": "checkpoint_retention",
+                    "keep_last_states": args.keep_last_states,
+                    "retained_checkpoints": retention["retained"],
+                    "removed_checkpoints": [Path(value).name for value in retention["removed"]],
+                    "retention_errors": retention["errors"],
+                }, separators=(",", ":")), flush=True)
                 print(json.dumps({
                     "event": "block_progress", "stage": "optimizer_update_complete", "epoch": epoch,
                     "optimizer_step": optimizer_updates,
@@ -529,6 +610,7 @@ def main() -> None:
         "latest_adapter": str(last_adapter_path.resolve()) if last_adapter_path else None,
         "working_set_trim_interval": args.trim_interval,
         "working_set_trim_events": bank.trim_events,
+        "keep_last_training_states": args.keep_last_states,
         "peak_vram_allocated_bytes": int(torch.cuda.max_memory_allocated(device)),
         "peak_vram_reserved_bytes": int(torch.cuda.max_memory_reserved(device)),
         "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
