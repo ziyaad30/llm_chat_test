@@ -54,7 +54,8 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Add a fast one-block, one-frame geometry smoke test (synthetic hidden states only; not image-VAE validation).
 - [x] Audit the still-image latent shape, channel/token ordering, frozen `patchify_proj` dimensions and one-frame position-grid convention against the read-only inference reference; implement latent validation/packing and real-GGUF patchifier projection.
 - [ ] Hardware-validate real cached image-VAE latents through `scripts/validate_single_image_patchify.py`; synthetic latent mode validates only packing and projection.
-- [ ] Specify the exact image-training noise/velocity objective and scheduler behavior.
+- [x] Implement the LTX linear flow-matching path and velocity target for still-image tokens: `x_sigma=(1-sigma)*x0+sigma*noise`, target `noise-x0`, timestep `round(sigma*1000)`, full-image unweighted MSE.
+- [ ] Select and implement the configured LTX timestep-sampler distribution and validate its sequence-length behavior; do not silently assume a sampler.
 - [ ] Define still-image dataset, cached image-latent and cached Gemma embedding contracts.
 - [ ] Implement a minimal still-image training step and gradient accumulation.
 - [ ] Demonstrate finite loss and repeatable LoRA updates.
