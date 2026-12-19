@@ -20,8 +20,39 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-DEFAULT_INFERENCE_ROOT = Path(r"C:\Users\User\PycharmProjects\pythonProject")
 DEFAULT_OUTPUT_DIR = ROOT / "cached_latents"
+
+
+def resolve_inference_root(image_path: Path, explicit_root: Path | None) -> Path:
+    """Find the actual lite_video checkout; never assume the model directory is the repo."""
+    candidates: list[Path] = []
+    if explicit_root is not None:
+        candidates.append(explicit_root.expanduser().resolve())
+    else:
+        # The image commonly lives inside the inference checkout's dataset/frames
+        # tree, so walk its parents first. This finds WAN_VIDEO for images under
+        # WAN_VIDEO\frames\... without requiring another path argument.
+        candidates.extend(image_path.parents)
+        candidates.extend([
+            Path(r"C:\Users\User\PycharmProjects\WAN_VIDEO"),
+            Path(r"C:\Users\User\PycharmProjects\pythonProject"),
+        ])
+
+    seen: set[str] = set()
+    for candidate in candidates:
+        candidate = candidate.resolve()
+        key = os.path.normcase(str(candidate))
+        if key in seen:
+            continue
+        seen.add(key)
+        if (candidate / "engine" / "i2v_preprocess.py").is_file():
+            return candidate
+
+    checked = [str(p) for p in candidates]
+    raise FileNotFoundError(
+        "lite_video_checkout_not_found: expected engine\\i2v_preprocess.py; "
+        f"checked={checked}. Pass --inference-root with the folder containing engine."
+    )
 
 
 def emit(stage: str, **fields) -> None:
@@ -42,21 +73,19 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=None, help="Output .pt path; defaults to cached_latents/<image-stem>.pt.")
     parser.add_argument("--width", type=int, default=256, help="VAE input width; must be divisible by 32.")
     parser.add_argument("--height", type=int, default=256, help="VAE input height; must be divisible by 32.")
-    parser.add_argument("--inference-root", type=Path, default=DEFAULT_INFERENCE_ROOT,
-                        help="Existing lite_video checkout (read-only); defaults to the established local project root.")
+    parser.add_argument("--inference-root", type=Path, default=None,
+                        help="Existing lite_video checkout (read-only). If omitted, locate it from the image path.")
     parser.add_argument("--vae", type=Path, default=None, help="Optional explicit Video VAE checkpoint.")
     args = parser.parse_args()
 
     image_path = args.image.expanduser().resolve()
-    inference_root = args.inference_root.expanduser().resolve()
     if not image_path.is_file():
         raise FileNotFoundError(f"image_not_found:{image_path}")
-    if not inference_root.is_dir():
-        raise FileNotFoundError(f"inference_root_not_found:{inference_root}")
+    inference_root = resolve_inference_root(image_path, args.inference_root)
     if args.width < 32 or args.height < 32 or args.width % 32 or args.height % 32:
         raise ValueError("width_and_height_must_be_positive_multiples_of_32")
-    if str(inference_root) not in sys.path:
-        sys.path.insert(0, str(inference_root))
+    # Put this checkout first: another project may also expose a package named engine.
+    sys.path.insert(0, str(inference_root))
 
     # Import the existing, tested preprocessing and VAE implementation. Do not
     # vendor VAE code or modify the inference checkout.
