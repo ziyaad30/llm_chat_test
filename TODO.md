@@ -30,7 +30,7 @@ Read `dev_notes.md` before changing implementation.
 - [x] Add an all-48-block streamed checkpoint integration path with per-block initialization and reload progress events (hardware validation pending).
 - [x] Report reload progress independently for each forward and backward pass; retain a separate cumulative reload counter.
 - [x] Apply the 7-block process working-set trim cadence during bank initialization and streamed forward/backward block reconstruction; report trim RSS before/after.
-- [ ] Validate all-48-block streamed reload and realistic sequence lengths on the GTX 1650.
+- [x] Validate all-48-block streamed reload on the GTX 1650 (192/192 reloads across two forward/backward optimizer steps; realistic sequence lengths remain pending).
 - [x] Implement per-block activation recomputation without retaining the block's internal forward activations.\n- [ ] Validate activation/memory savings at realistic video sequence lengths.
 - [ ] Measure activation and gradient memory for realistic sequence buckets, comparing resident and streamed execution.
 - [ ] Select optimizer/state placement from measurements; do not assume bitsandbytes is required.
