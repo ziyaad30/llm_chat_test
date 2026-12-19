@@ -536,3 +536,8 @@ Preprocessing progress refinement: the preprocessor's cache-skip and sample-comp
 Updated `web_train_app.py` on `trainer-dev` with a live loss-history panel. The new `/api/loss-history` endpoint reads the currently configured Loss CSV, tolerates missing/partially written or malformed rows, and returns the most recent 500 valid samples. The browser polls this endpoint alongside process status and draws per-image loss plus `rolling_loss_10` on a responsive high-DPI canvas. Existing CSV history is loaded when the page opens, so a prior run remains visible; the chart follows the selected CSV path after training settings are submitted. The chart uses the CSV's `micro_step` column for the horizontal axis because loss is recorded per image microstep, while optimizer steps can repeat across gradient-accumulation samples.
 
 No training loop, loss calculation, checkpoint, optimizer, LoRA rank, or memory behavior was changed. Source implementation is committed. Browser rendering and live refresh during a real Windows/CUDA training run have not been validated yet; confirm the chart appears and advances before relying on it for the next run.
+
+
+## Current sample display fix — 2026-12-19
+
+Fixed `web_train_app.py` progress parsing so block-level `block_progress` events that do not carry an `image` field retain the most recently reported sample filename. Previously, the initial `training_sample_started` event populated the filename, but subsequent transformer block progress events replaced the progress object with `image=None`, causing the UI to fall back to `—` while training was busy. No trainer or training behavior changed. Windows browser verification remains pending.
