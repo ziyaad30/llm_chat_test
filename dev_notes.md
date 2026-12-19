@@ -114,3 +114,8 @@ The multi-block integration runner now defaults to all 48 video block IDs rather
 ## Trainer working-set trimming
 
 The streamed video LoRA bank now defaults to `trim_interval=7`. After every seven completed block constructions during CPU LoRA-bank initialization, and after every seven completed block executions during each streamed forward or checkpoint-recomputed backward pass, it runs Python garbage collection and asks Windows `EmptyWorkingSet` to trim the process working set. On non-Windows systems it makes a best-effort `malloc_trim(0)` call. It does not call `torch.cuda.empty_cache()` and does not pin memory. The integration runner emits `working_set_trim` JSON events with RSS before/after and includes the interval/event count in its final result. Override with `--trim-interval N`; default is 7. The cadence resets between initialization, forward and backward passes so the trim happens after each group of seven completed blocks.
+
+
+## Streamed progress accounting
+
+The multi-block runner reports each checkpoint reload with a phase-local `completed/total` counter and a 0–100% percentage. Each forward pass resets its own counter; the runner explicitly starts a fresh backward-recompute counter before each `loss.backward()`. The cumulative `reload_calls_total` remains available for diagnostics, but is never used to calculate the phase percentage. With 48 blocks and two optimizer steps, the expected sequence is four separate 0–100% passes (forward, backward, forward, backward), not one percentage rising to 400%.
