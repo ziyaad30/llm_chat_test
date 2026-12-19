@@ -144,7 +144,7 @@ A non-reentrant activation-checkpoint wrapper is available for the complete vide
 python scripts/validate_video_block_checkpoint.py
 ```
 
-The real-GGUF test compares ordinary and checkpointed outputs, input gradients and all video LoRA gradients, and confirms that the block is recomputed during backward. This first milestone checkpoints one block while its module object remains resident. It does **not** yet implement block eviction/reconstruction or reverse-order streaming across all 48 blocks; memory savings at realistic video lengths still need GTX 1650 measurement.
+The real-GGUF test compares ordinary and checkpointed outputs, input gradients and all video LoRA gradients, and confirms that the block is recomputed during backward. This first milestone checkpoints one block while its module object remains resident. The separate streamed runner now reconstructs all 48 video blocks by default; the full-stack hardware run and memory savings at realistic video lengths still need GTX 1650 measurement.
 
 
 ## Streamed multi-block checkpoint prototype
