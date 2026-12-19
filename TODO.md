@@ -231,3 +231,5 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Add a `/api/loss-history` endpoint that reads the configured Loss CSV and returns the latest 500 valid samples.
 - [x] Add a responsive live chart to the web UI showing per-image loss and the rolling average over 10 samples; refresh it while training and load existing CSV history on page open.
 - [ ] Verify chart rendering and live CSV refresh in the user's Windows browser during a real training run.
+
+- [x] Preserve the active training image filename while block-level progress events update the current operation; verify on Windows during the next training run.
