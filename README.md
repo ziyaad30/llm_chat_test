@@ -151,7 +151,7 @@ The real-GGUF test compares ordinary and checkpointed outputs, input gradients a
 
 The single-block checkpoint parity test passed on the GTX 1650. The next implementation milestone adds `trainer/video_streaming.py`: persistent FP32 LoRA master parameters and optimizer state remain on CPU, while each block object is reconstructed for its checkpointed forward and reconstructed again during backward. The GGUF mmap owner is retained by the projection autograd context until its backward work is complete. This avoids keeping all block module objects resident, while preserving gradients to the same persistent LoRA Parameters.
 
-Run the full 48-block video stack by default (two optimizer steps, checkpointed backward reload, CPU FP32 LoRA masters, per-reload `block_progress` events, input/LoRA gradients, and RAM/VRAM/timing):
+Run the full 48-block video stack by default (two optimizer steps, checkpointed backward reload, CPU FP32 LoRA masters, per-block initialization and reload `block_progress` events, input/LoRA gradients, and RAM/VRAM/timing):
 
 ```cmd
 git pull
