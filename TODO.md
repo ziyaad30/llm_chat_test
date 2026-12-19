@@ -39,7 +39,9 @@ Current implementation: real-GGUF video self-attention has passed the user's GTX
 - [x] Implement GGUF-backed video text cross-attention with video Q, text K/V, Q/K RMS normalization, optional per-head gate and SDPA.
 - [x] Validate video text cross-attention forward parity, video/context gradients and LoRA updates on the user's GTX 1650.
 - [x] Implement query AdaLN, prompt K/V modulation and gated residual around video text cross-attention in a video-only block-prefix module.
-- [ ] Validate the integrated video text cross-attention block prefix on the user's GTX 1650.
+- [x] Validate the integrated video text cross-attention block prefix on the user's GTX 1650.
+- [x] Compose video self-attention and video text cross-attention in their real block order, including self-attention AdaLN/RoPE/residual and text-attention prompt modulation/residual.
+- [ ] Validate the composed video self-attention + text cross-attention prefix on the user's GTX 1650.
 - [ ] Implement normalization, RoPE, AdaLN, gates, residuals and FFN backward.
 - [ ] Verify one complete paired video/audio block against a reference.
 
