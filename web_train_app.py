@@ -83,7 +83,9 @@ def consume(proc,mode):
       done=int(item.get("sample",0) or 0)+(1 if stage!="dataset_sample_started" else 0)
       state["progress"]={"stage":"Preprocessing · "+stage.replace("dataset_sample_","").replace("_"," "),"completed":done,"total":total,"percent":(100.0*done/max(1,total)),"image":item.get("image")}
      else:
-      state["progress"]={"stage":stage,"completed":int(item.get("completed",0) or 0),"total":int(item.get("total",48) or 48),"percent":float(item.get("percent",0) or 0),"image":item.get("image")}
+      completed=int(item.get("completed",0) or 0); total=int(item.get("total",48) or 48)
+      percent=float(item.get("percent",100.0*completed/max(1,total)) or 0)
+      state["progress"]={"stage":stage,"completed":completed,"total":total,"percent":percent,"image":item.get("image")}
     if stage in ("training_progress","optimizer_update_complete","working_set_trim","bank_initialization_started","bank_initialization_complete"):
      log(stage.replace("_"," ")+((" · loss %.6f"%item["loss"]) if stage=="training_progress" and "loss" in item else ""))
    elif item.get("event"):
