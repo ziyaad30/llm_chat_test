@@ -44,3 +44,8 @@ For each successful milestone:
 6. Commit and push changes to `trainer-dev` when repository access permits, then give the user the exact pull/run command and explain what the result will validate.
 
 Pause for user input only when a genuinely blocking missing requirement, destructive choice, or materially ambiguous design decision cannot be resolved from the repository and reference implementation. Routine next steps and test sequencing are not confirmation gates. Keep progressing from projection validation to attention, paired transformer-block forward/backward, streamed multi-block recomputation, and ultimately the full training step.
+
+## Video self-attention implementation status
+`trainer/video_attention.py` now provides a real-GGUF video self-attention module for one Sulphur block: q/k/v and output LoRA projections, optional gate projection, frozen checkpoint Q/K RMS weights, latent-grid split RoPE, and PyTorch scaled-dot-product attention. `scripts/validate_video_self_attention.py` compares its zero-LoRA output to a dense reference assembled from the same real GGUF tensors, then runs repeated backward/Adam steps and reports memory/timing.
+
+This is an implementation milestone only. Do not mark its numerical parity, backward, optimizer, or GTX1650 memory behavior as validated until the user supplies a successful runner result. After a successful result, continue automatically to the next missing component (video text cross-attention / audio self-attention, then AV attention and FFN) without asking for permission to proceed.
