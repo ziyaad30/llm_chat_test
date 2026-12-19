@@ -168,3 +168,17 @@ Block reload progress is measured independently for each pass. Forward and backw
 ## Validated milestone: all-48-block streamed checkpoint training
 
 The user's GTX 1650 run of `python scripts/validate_video_multi_block_streaming.py` passed on the real Sulphur 2 distilled Q4_K_M GGUF with all 48 video blocks. Two forward/backward training steps completed with exactly 192 block reconstructions, finite input gradients, finite/nonzero second-step gradients and optimizer updates to all 1,152 LoRA Parameter tensors (11,016,192 trainable scalar parameters). FP32 LoRA masters remained on CPU. Peak CUDA allocation was 506,257,408 bytes (~483 MiB), final RSS was 2,122,784,768 bytes, and 30 working-set trims ran at the configured seven-block cadence. The test used only 8 video tokens (2 × 2 × 2 latent geometry); realistic sequence-length memory and runtime are still unvalidated. This validates the streamed video training mechanism, not yet the LTX diffusion objective or an end-to-end dataset-to-adapter training run.
+
+
+## Still-image training target and quick smoke test
+
+The intended LoRA dataset consists of **still images**, not long video clips. The 48-block video-side transformer stack is the trainable token path; the image VAE latent, patchification, positional geometry and diffusion objective still need to be matched exactly before this can be called image training. Audio LoRA remains excluded.
+
+For a short sanity check of the single-frame transformer path, run only block 0 with a tiny one-token latent geometry:
+
+```cmd
+git pull
+python scripts/validate_single_frame_one_block.py
+```
+
+This runner performs one forward, one checkpoint-recomputed backward and one optimizer update against the real GGUF block weights. Its input hidden states and timestep modulation are synthetic: it validates neither image encoding nor the LTX image-training objective. It should be much shorter than the all-48-block test.
