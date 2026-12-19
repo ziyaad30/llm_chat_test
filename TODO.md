@@ -124,3 +124,11 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 
 - [x] Change `scripts/train_image_dataset.py` so `--blocks` defaults to all 48 Sulphur 2 video transformer blocks (`0` through `47`). Full-model training no longer requires manually listing block IDs.
 - [ ] Hardware-validate full 48-block training. An explicit `--blocks` argument remains available only for deliberate partial-block tests.
+
+
+## Numbered inference adapter snapshots — 2026-12-19
+
+- [x] Change the dataset trainer to write a new inference-compatible SafeTensors snapshot after every successful optimizer update: `adapter_001.safetensors`, `adapter_002.safetensors`, and so on, instead of replacing one `adapter.safetensors` file.
+- [x] Preserve earlier snapshots: select the optimizer-update number when available and advance past any existing filename rather than overwrite it. This also avoids collisions when a new run uses the same checkpoint directory.
+- [x] Keep the resumable optimizer/RNG state separate in `training_state.pt`; `--adapter` now acts as the filename prefix/path, defaulting to `training_runs/checkpoints/adapter.safetensors`.
+- [ ] Hardware-validate that multiple optimizer updates create distinct numbered files and that each can be loaded by the independent inference adapter checker.
