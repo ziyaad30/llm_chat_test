@@ -130,7 +130,6 @@ def main() -> int:
         path, block=args.block, rank=args.rank, alpha=float(args.rank),
         compute_dtype=dtype,
     ).to(device)
-    prefix = f"transformer_blocks.{args.block}.attn1."
     emit("attention_weights_ready", projections=["to_q", "to_k", "to_v", "to_out.0"],
          gated_attention=model.has_gate, rank=args.rank, **memory(device))
 
@@ -176,7 +175,7 @@ def main() -> int:
     step_times = []
     peak_ram = memory(device)["ram_rss_bytes"]
     peak_vram = 0
-    emit("attention_training_started", steps=args.steps, trainable_parameters=sum(p.numel() for p in parameters))
+    emit("attention_training_started", steps=args.steps, trainable_parameters=sum(p.numel() for p in trainable.values()))
     for step in range(1, args.steps + 1):
         optimizer.zero_grad(set_to_none=True)
         hidden = torch.randn((1, tokens, WIDTH), device=device,
