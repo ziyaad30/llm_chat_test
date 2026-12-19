@@ -10,6 +10,7 @@ from typing import Callable, Iterable
 
 import torch
 
+from trainer.adaln_timestep import compute_video_adaln
 from trainer.timestep_samplers import ShiftedLogitNormalTimestepSampler
 from trainer.video_diffusion_objective import image_velocity_loss, prepare_image_diffusion_batch
 from trainer.video_input import image_latent_to_video_tokens, image_position_bounds, project_video_tokens
@@ -33,8 +34,6 @@ def run_still_image_training_step(
     gguf_path: str | Path,
     image_latent: torch.Tensor,
     projected_text_context: torch.Tensor,
-    timestep_modulation: torch.Tensor,
-    output_timestep_embedding: torch.Tensor,
     bank: StreamingVideoLoRABank,
     optimizer: torch.optim.Optimizer,
     output_head: GGUFVideoOutputHead,
@@ -49,8 +48,8 @@ def run_still_image_training_step(
 
     projected_text_context must already be the exact [B,K,4096] context consumed
     by attn2 (Gemma/connector/caption projection are upstream and frozen).
-    Timestep modulation tensors must be produced by the checkpoint's frozen
-    AdaLN-single path for the sampled sigma. Audio is intentionally absent.
+    Frozen video AdaLN modulation and output embedding are computed from the
+    exact sampled sigma using the real GGUF tensors. Audio is intentionally absent.
     """
     target = torch.device(device)
     if target.type != "cuda":
@@ -63,15 +62,18 @@ def run_still_image_training_step(
     if projected_text_context.ndim != 3 or projected_text_context.shape[0] != 1 or projected_text_context.shape[-1] != 4096:
         raise ValueError("projected_text_context_must_have_shape_[1,K,4096]")
     context = projected_text_context.to(device=target, dtype=bank.compute_dtype)
-    modulation = timestep_modulation.to(device=target, dtype=bank.compute_dtype)
-    output_embedding = output_timestep_embedding.to(device=target, dtype=bank.compute_dtype)
-    if modulation.shape != (1, 1, 9, 4096):
-        raise ValueError("timestep_modulation_must_have_shape_[1,1,9,4096]")
-    if output_embedding.shape != (1, 1, 4096):
-        raise ValueError("output_timestep_embedding_must_have_shape_[1,1,4096]")
-
     active_sampler = sampler or ShiftedLogitNormalTimestepSampler()
     sigmas = active_sampler.sample_for(clean_tokens)
+    modulation, output_embedding, adaln_info = compute_video_adaln(
+        gguf_path, float(sigmas.item()), device=target,
+        compute_dtype=bank.compute_dtype,
+    )
+    if progress_callback is not None:
+        progress_callback(
+            "adaln_complete", sigma=float(sigmas.item()),
+            timestep=adaln_info["timestep"],
+            timestep_scale_multiplier=adaln_info["timestep_scale_multiplier"],
+        )
     batch = prepare_image_diffusion_batch(clean_tokens, sigmas, noise=noise)
     positions = image_position_bounds(image_latent, fps=fps, device=target)
     hidden, patch_metadata = project_video_tokens(
