@@ -66,6 +66,8 @@ class StreamingVideoLoRABank:
         self._completed_since_trim = 0
         self._parameters: dict[int, dict[str, nn.Parameter]] = {}
         self._reload_calls = 0
+        self._progress_phase = "initialization"
+        self._phase_reload_calls = 0
         self._initialize_cpu_master_bank()
         self._completed_since_trim = 0
 
@@ -143,8 +145,11 @@ class StreamingVideoLoRABank:
         def reload_and_run(x, context, modulation, bounds):
             self._reload_calls += 1
             if self.progress_callback is not None:
-                self.progress_callback("block_reload", block_id, self._reload_calls,
-                                       len(self.block_ids))
+                self._phase_reload_calls += 1
+                self.progress_callback(
+                    "block_reload", block_id, self._phase_reload_calls,
+                    len(self.block_ids), self._progress_phase, self._reload_calls,
+                )
             active = self._new_block(block_id)
             try:
                 self._inject(active, masters)
@@ -165,6 +170,8 @@ class StreamingVideoLoRABank:
                 block_ids: Iterable[int] | None = None) -> torch.Tensor:
         order = self.block_ids if block_ids is None else tuple(int(v) for v in block_ids)
         output = video_hidden
+        self._progress_phase = "forward"
+        self._phase_reload_calls = 0
         self._completed_since_trim = 0
         for block_id in order:
             output = self.forward_block(
@@ -173,6 +180,12 @@ class StreamingVideoLoRABank:
         # Forward is a distinct pass; backward checkpoint recomputation starts a fresh interval.
         self._completed_since_trim = 0
         return output
+
+    def begin_backward_recompute(self) -> None:
+        """Start a fresh 0–100% progress counter for checkpoint recomputation."""
+        self._progress_phase = "backward"
+        self._phase_reload_calls = 0
+        self._completed_since_trim = 0
 
     def __call__(self, video_hidden: torch.Tensor, text_context: torch.Tensor,
                  timestep_modulation: torch.Tensor, position_bounds: torch.Tensor,
