@@ -11,12 +11,21 @@ from trainer.gguf import GGUFLinearStore
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GGUF = ROOT / "models" / "diffusion_models" / "sulphur-2-distilled-Q4_K_M.gguf"
-GGUF_PATH = Path(os.environ.get("SULPHUR_GGUF", str(DEFAULT_GGUF)))
+DOCUMENTED_LOCAL_GGUF = Path(
+    r"C:\Users\User\PycharmProjects\pythonProject\models\diffusion_models\sulphur-2-distilled-Q4_K_M.gguf"
+)
+if os.environ.get("SULPHUR_GGUF"):
+    GGUF_PATH = Path(os.environ["SULPHUR_GGUF"])
+elif DEFAULT_GGUF.is_file():
+    GGUF_PATH = DEFAULT_GGUF
+else:
+    GGUF_PATH = DOCUMENTED_LOCAL_GGUF
+
 TARGET = "transformer_blocks.0.attn1.to_q.weight"
 
 
 class RealGGUFTests(unittest.TestCase):
-    @unittest.skipUnless(GGUF_PATH.is_file(), "local Sulphur 2 GGUF is not present")
+    @unittest.skipUnless(GGUF_PATH.is_file(), f"Sulphur 2 GGUF not found: {GGUF_PATH}")
     def test_real_sulphur_attention_projection_metadata_and_dequantization(self):
         with GGUFLinearStore(GGUF_PATH) as store:
             source = store.tensor(TARGET)
