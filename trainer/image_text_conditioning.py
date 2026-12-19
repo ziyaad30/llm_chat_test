@@ -331,7 +331,12 @@ def encode_video_prompt_v23(
         raise RuntimeError(f"video_connector_output_shape_invalid:{tuple(conditioned.shape)}")
     if conditioned.device.type != "cuda" or not bool(torch.isfinite(conditioned).all().item()):
         raise RuntimeError("video_connector_output_non_finite_or_wrong_device")
-    context = conditioned.contiguous()
+    # The connector is inference-only, but training autograd must be able to
+    # save this frozen context for gradients through cross-attention LoRA.
+    with torch.inference_mode(False):
+        context = conditioned.detach().clone().contiguous()
+    if torch.is_inference(context):
+        raise RuntimeError("video_text_context_must_be_autograd_safe")
     _emit(progress_callback, "video_text_context_complete",
           context_shape=list(context.shape), gemma_token_count=gemma_tokens,
           elapsed_seconds=round(time.perf_counter()-total_started, 4))
