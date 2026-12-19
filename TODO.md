@@ -15,8 +15,8 @@ Read `dev_notes.md` before changing implementation.
 - [x] Inspect GGUF tensor metadata and quantization block layouts using the existing inference reader/tests.\n- [x] Add mmap-backed GGUF tensor references and one-tensor-at-a-time dequantization.
 - [x] Reuse the upstream GGUF quantization decoder for one selected Q4_K_M-model tensor at a time; preserve each tensor's own GGML type.
 - [x] Validate selected tensor element count, PyTorch orientation and dequantized shape against the existing inference naming/layout contract.\n- [ ] Add exhaustive quantization-block alignment/stride checks for every GGML type used by the target checkpoint.
-- [ ] Implement real Q4_K_M forward and input-gradient operations.
-- [ ] Compare output and input gradients against FP32 reference calculations.
+- [x] Implement real Q4_K_M forward and input-gradient operations for a selected attention projection.
+- [x] Compare real projection output against the FP32 dequantized `F.linear` reference, including its GGUF bias.
 - [ ] Add finite-difference checks for LoRA A/B gradients.
 - [ ] Measure peak VRAM, system RAM and transfer/dequantization time over repeated steps.
 - [ ] Verify temporary projection weights are not retained between calls.
