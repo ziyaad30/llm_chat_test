@@ -61,6 +61,16 @@ Wait for the command to finish successfully before starting training. If it repo
 
 ## 3. Start training
 
+You can also launch the beta dark-mode desktop interface from the repository root:
+
+```powershell
+python beta_train_gui.py
+```
+
+Select the dataset, training settings and checkpoint in the interface. Enable **Resume from selected checkpoint** to resume from the exact checkpoint path shown. The GUI displays per-block forward/backward progress, current image, loss, checkpoint events and RAM/VRAM usage. It launches the existing CLI trainer as a separate process; command-line training remains supported.
+
+
+
 Once preparation has completed, start training with:
 
 ```powershell
