@@ -162,11 +162,16 @@ def main() -> int:
     del actual, reference, reference_input
 
     has_gate = model.has_gate
-    parameters = list(model.lora_parameters())
-    if not parameters:
+    trainable = {
+        f"{layer_name}.{factor}": parameter
+        for layer_name in ("to_q", "to_k", "to_v", "to_out", "to_gate")
+        if (layer := getattr(model, layer_name)) is not None
+        for factor, parameter in (("A", layer.lora_A.weight), ("B", layer.lora_B.weight))
+    }
+    if not trainable:
         raise RuntimeError("no_lora_parameters_found")
-    optimizer = torch.optim.Adam(parameters, lr=1e-3)
-    initial = [parameter.detach().clone() for parameter in parameters]
+    optimizer = torch.optim.Adam(list(trainable.values()), lr=1e-3)
+    initial = {name: parameter.detach().clone() for name, parameter in trainable.items()}
     losses = []
     step_times = []
     peak_ram = memory(device)["ram_rss_bytes"]
@@ -184,7 +189,8 @@ def main() -> int:
         loss.backward()
         if hidden.grad is None or not torch.isfinite(hidden.grad).all():
             raise RuntimeError(f"invalid_input_gradient_at_step_{step}")
-        if any(p.grad is None or not torch.isfinite(p.grad).all() for p in parameters):
+        if any(p.grad is None or not torch.isfinite(p.grad).all()
+               for p in trainable.values()):
             raise RuntimeError(f"invalid_lora_gradient_at_step_{step}")
         optimizer.step()
         if device.type == "cuda":
@@ -199,16 +205,17 @@ def main() -> int:
              loss=losses[-1], seconds=step_times[-1], **stats)
         del hidden, output, loss
 
-    changes = [
-        float((parameter.detach() - before).abs().max().item())
-        for parameter, before in zip(parameters, initial)
-    ]
-    if not any(value > 0 for value in changes):
-        raise RuntimeError("optimizer_did_not_update_lora_parameters")
-    if not all(torch.isfinite(torch.tensor(value)) for value in changes):
+    changes = {
+        name: float((parameter.detach() - initial[name]).abs().max().item())
+        for name, parameter in trainable.items()
+    }
+    unchanged = [name for name, value in changes.items() if value == 0.0]
+    if unchanged:
+        raise RuntimeError("optimizer_did_not_update:" + ",".join(unchanged))
+    if not all(torch.isfinite(torch.tensor(value)) for value in changes.values()):
         raise RuntimeError("non_finite_lora_parameter_change")
 
-    del initial, optimizer, parameters, position_bounds
+    del initial, optimizer, trainable, position_bounds
     model.close()
     del model
     gc.collect()
