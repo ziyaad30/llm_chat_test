@@ -168,10 +168,18 @@ def main() -> int:
              **memory(device))
 
         # Drop the full-precision parity reference before repeated training.
-        del reference_weight, reference_bias, x, probe, loss
+        del reference_weight, reference_bias, x, probe, loss, layer
         gc.collect()
+        training_dtype = torch.float16 if device.type == "cuda" else torch.float32
+        layer = source.lora_layer(
+            rank=2, alpha=2.0, compute_dtype=training_dtype
+        ).to(device)
+        with torch.no_grad():
+            layer.lora_A.weight.normal_(mean=0.0, std=0.01)
+            layer.lora_B.weight.normal_(mean=0.0, std=0.01)
         if device.type == "cuda":
             torch.cuda.synchronize(device)
+            torch.cuda.reset_peak_memory_stats(device)
         optimizer = torch.optim.Adam(
             (layer.lora_A.weight, layer.lora_B.weight), lr=1e-3
         )
@@ -231,6 +239,7 @@ def main() -> int:
             "quantization": source.quantization,
             "shape": list(source.shape),
             "device": str(device),
+            "training_compute_dtype": str(training_dtype),
             "forward_max_abs_error": parity_max_abs,
             "finite_difference": finite_difference,
             "optimizer_steps": args.steps,
