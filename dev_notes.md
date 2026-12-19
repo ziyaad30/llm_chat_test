@@ -127,3 +127,12 @@ The multi-block runner reports each checkpoint reload with a phase-local `comple
 ## All-48-block streamed checkpoint hardware result — 2026-12-19
 
 The user supplied a successful GTX 1650 run of `scripts/validate_video_multi_block_streaming.py` using the real Sulphur 2 distilled Q4_K_M GGUF and all 48 video blocks. The runner completed two training steps: 48 forward reloads + 48 backward recomputations per step, for 192/192 total reloads. All 11,016,192 LoRA trainable scalar parameters were resident as CPU FP32 masters; all 1,152 LoRA Parameter tensors received finite, nonzero second-step gradients and changed after optimizer updates. Input gradients were finite. Peak CUDA allocation was 506,257,408 bytes (~483 MiB); final process RSS was 2,122,784,768 bytes; the 7-block working-set trim ran 30 times (6 bank initialization trims plus 24 across four streamed passes). Forward time was 176.5047 s, backward time 299.1983 s as reported by the runner, total elapsed time 993.6777 s. This proves the complete 48-block video-only streamed checkpoint/recompute and optimizer-update path at the deliberately tiny 8-token geometry. It does not prove realistic video sequence lengths, diffusion loss/objective correctness, dataset handling, adapter serialization, or end-to-end training.
+
+
+## Still-image LoRA training target
+
+The intended training data is individual still images, not long video clips. The video-side transformer implementation is being reused as the token-processing path, but this does not make a one-frame synthetic hidden-state test equivalent to image training. Before a real image training step, establish the exact LTX-2.3/Sulphur 2 image VAE latent shape, patchifier ordering, positional bounds, timestep/noise target and cached text-conditioning contract. Audio LoRA remains explicitly out of scope.
+
+## Fast single-frame smoke test
+
+`scripts/validate_single_frame_one_block.py` exercises block 0 only, with one frame and a default 1×1 latent-token grid, one short text context, one forward, one checkpoint-recomputed backward and one optimizer update. It uses synthetic hidden states/modulation and the real GGUF block weights. This is intentionally a short transformer/geometry smoke test; it does not encode an image, validate VAE latents, or prove the diffusion objective. Every new standalone script must retain the repository-root `sys.path` bootstrap before importing `trainer`.
