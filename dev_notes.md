@@ -62,6 +62,10 @@ The user supplied a successful GTX 1650 result for `scripts/validate_video_self_
 
 The existing inference runtime's default process working-set trim interval is 7 completed transformer blocks: after blocks 7, 14, 21, 28, 35 and 42 in a full 48-block pass. Overrides of 3 and 5 were also exercised. See `INFERENCE_MEMORY_NOTES.md`. The trainer now independently applies the same 7-block cadence to its own completed block constructions/executions; see the streamed trainer section below. Do not add per-projection CUDA cache clearing.
 
+## Real still-image training-step hardware result
+
+The user supplied a successful GTX 1650 run of `scripts/validate_image_training_step.py` using the real cached LTX-2.3 image latent `[1,128,1,8,8]` and cached projected video text context `[1,1024,4096]`. Two optimizer steps completed with finite losses/gradients; all 24/24 LoRA parameter tensors updated across 229,504 trainable parameters. The test used 64 image tokens and real GGUF `adaln_single` timestep conditioning. Peak CUDA allocation was 513,474,560 bytes, reserved VRAM 652,214,272 bytes, RSS 1,364,152,320 bytes, elapsed 21.4587 seconds. This validates the cached-context training-step path; it does not establish that Gemma capture and the eight-block connector have been run in the same process as training.
+
 ## Audio is inference-only for this trainer
 
 Do not implement or train audio LoRA parameters. The training target is video-side LoRA only. Keep audio transformer details as reference documentation in `AUDIO_ARCHITECTURE_NOTES.md`; audio weights stay frozen and any required audio processing exists only to preserve the model's conditioning/forward contract. Do not add audio optimizer state, audio-specific trainable modules, or audio training integration tests. Continue with the video training path and only include frozen audio operations when a paired-block dependency requires them.
