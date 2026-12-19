@@ -203,3 +203,12 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Emit the boundary trim through the existing machine-readable trim event and identify it as `forward_to_backward`.
 - [x] Label the boundary trim distinctly in the Tkinter event log.
 - [ ] Hardware-validate the boundary trim on the user's Windows machine; compare its RSS release and backward-pass duration with the previous run.
+
+
+## Tkinter preprocessing error visibility — 2026-12-19
+- [x] Preserve structured preprocessing error payloads from the CLI preprocessor in the GUI.
+- [x] Show a native error dialog when preprocessing exits unsuccessfully, including the specific missing/empty caption path when available.
+- [x] Keep the GUI status as Failed instead of replacing it with a generic exit-code message.
+- [x] Retain the last subprocess output lines as a fallback when a child process fails without emitting structured JSON.
+- [x] Distinguish a user-requested stop from an unexpected preprocessing failure.
+- [ ] Verify the dialog and status behaviour in the user's Windows Tkinter environment with a deliberately missing caption file.
