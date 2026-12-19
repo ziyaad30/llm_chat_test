@@ -27,3 +27,7 @@ Target: Windows 11, Python 3.12, existing CUDA-enabled PyTorch, GTX 1650 4 GB VR
 
 ## Scope discipline
 No UI work. No ComfyUI integration. No changes to the existing inference repository. Keep experiments small, measurable and independently testable.
+
+
+## Manual integration workflow
+Use `python scripts/validate_real_projection.py` for the real Sulphur projection check. It reports stage progress and a final JSON summary, including RAM/VRAM, dequantization/forward/backward timing, output parity and finite-difference checks for LoRA A/B. Keep the small unittest suite for development, but do not make the user run test discovery as the primary milestone check.
