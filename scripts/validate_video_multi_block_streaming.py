@@ -44,6 +44,8 @@ def main():
     parser.add_argument("--latent-width", type=int, default=2)
     parser.add_argument("--context-tokens", type=int, default=1024)
     parser.add_argument("--rank", type=int, default=2)
+    parser.add_argument("--trim-interval", type=int, default=7,
+                        help="trim process working set after this many completed blocks")
     parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     parser.add_argument("--seed", type=int, default=913)
     args = parser.parse_args()
@@ -67,13 +69,22 @@ def main():
 
     started = time.perf_counter()
     emit("cpu_lora_bank_initialization_started", device, blocks=args.blocks)
-    def on_progress(stage: str, block_id: int, completed: int, total: int) -> None:
-        emit(stage, device, block_id=block_id, completed=completed, total=total,
-             progress_percent=round(100.0 * completed / max(total, 1), 1))
+    def on_progress(stage: str, block_id: int, completed: int, total: int,
+                    *details) -> None:
+        fields = {"block_id": block_id, "completed": completed, "total": total}
+        if stage == "working_set_trim":
+            trim_stage, before, after = details
+            fields.update({"trim_stage": trim_stage, "rss_before_trim_bytes": before,
+                           "rss_after_trim_bytes": after,
+                           "rss_released_bytes": max(0, before - after)})
+        else:
+            fields["progress_percent"] = round(100.0 * completed / max(total, 1), 1)
+        emit(stage, device, **fields)
 
     bank = StreamingVideoLoRABank(
         path, block_ids=args.blocks, rank=args.rank, alpha=float(args.rank),
         compute_dtype=dtype, progress_callback=on_progress,
+        trim_interval=args.trim_interval,
     )
     parameters = list(bank.parameters())
     optimizer = torch.optim.AdamW(parameters, lr=1e-4)
@@ -157,6 +168,8 @@ def main():
         "persistent_lora_master_device": "cpu",
         "trainable_parameters": sum(p.numel() for p in parameters),
         "reload_calls_forward_and_backward": bank.reload_calls,
+        "working_set_trim_interval": args.trim_interval,
+        "working_set_trim_events": bank.trim_events,
         "minimum_expected_reload_calls": 4 * len(args.blocks),
         "forward_seconds": round(forward_seconds, 4),
         "backward_seconds": round(backward_seconds, 4),
