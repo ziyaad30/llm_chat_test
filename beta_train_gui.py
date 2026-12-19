@@ -878,7 +878,12 @@ class TrainerGUI:
                        "bank_initialization_complete", "adaln_complete",
                        "patchify_complete"):
             if stage == "working_set_trim":
-                self._append_log(f"Working-set trim · released {human_bytes(payload.get('rss_released_bytes'))}")
+                phase = payload.get("phase")
+                location = " before backward" if phase == "forward_to_backward" else ""
+                self._append_log(
+                    f"Working-set trim{location} · released "
+                    f"{human_bytes(payload.get('rss_released_bytes'))}"
+                )
             elif stage == "adaln_complete":
                 self.stage_label.configure(text=f"AdaLN ready · timestep {payload.get('timestep', '—')}")
             elif stage == "patchify_complete":
