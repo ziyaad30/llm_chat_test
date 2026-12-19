@@ -43,7 +43,7 @@ Run the CPU reference tests:
 python -m unittest discover -s tests -v
 ```
 
-The tests use a synthetic dense-matrix dequantizer to validate autograd plumbing. They are not evidence of real GGUF quantization support.
+The CPU tests validate autograd plumbing and mmap-backed NumPy storage. `tests/test_real_gguf.py` additionally checks and dequantizes `transformer_blocks.0.attn1.to_q.weight` from the local Sulphur 2 GGUF when present; it is skipped when the model file is absent. This is a single-projection integration check, not evidence that the full transformer training backward is implemented.
 
 Run CUDA-specific tests from the user's existing `wan_312_triton32` environment once implemented. Do not install a different PyTorch build through this repository's dependency file.
 
