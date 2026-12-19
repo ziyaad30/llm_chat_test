@@ -235,16 +235,17 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Preserve the active training image filename while block-level progress events update the current operation; verify on Windows during the next training run.
 
 
-## Backward-pass working-set trim progress display — investigate later
-- [ ] Reproduce the progress-bar reset to 0 during the backward pass when a `working_set_trim` event is emitted.
-- [ ] Treat `working_set_trim` as an activity/log event only; keep it visible in the activity log, but do not let it overwrite the live training progress, percentage, or active sample.
-- [ ] Confirm that the progress bar remains continuous before, during, and after backward-pass trims.
-- Scope note: the user reports this regression occurs only during the backward pass. Do not change the actual trim cadence or training behavior as part of the UI fix.
+## Backward-pass working-set trim progress display
+- [x] Handle `working_set_trim` as an activity/log event only in the Flask progress parser; it remains visible in the activity log.
+- [x] Preserve the current progress stage, percentage, completed/total counts, and active sample when a trim event arrives.
+- [ ] Confirm in the Windows browser that the progress bar remains continuous before, during, and after backward-pass trims.
+- Scope preserved: no changes to the trim operation, actual trim cadence, or training behavior.
 
 
-## Training-state checkpoint retention — planned
-- [ ] Add a configurable **Keep last N training states** setting, defaulting to **3**.
-- [ ] After a new numbered `training_state_NNN.pt` has been saved successfully, retain the newest N training-state files and delete only older training-state files beyond that limit.
-- [ ] Never delete the newly written checkpoint before its save is confirmed; preserve the newest valid resume checkpoints if a save fails.
-- [ ] Apply retention only to PyTorch training-state `.pt` files. Do not delete or limit inference adapter `.safetensors` snapshots.
-- [ ] Expose the retention setting in the training interface and pass it through to the trainer; validate ordering, resume behaviour, and the default limit of 3.
+## Training-state checkpoint retention
+- [x] Add configurable **Keep last N training states**, default **3**, to the Flask training interface and pass it to the CLI trainer.
+- [x] After each successful atomic checkpoint save, retain the newest N numbered resume-state checkpoints for the configured checkpoint filename/prefix, using numeric snapshot ordering.
+- [x] Support a user-renamed resume checkpoint: when resuming an unnumbered renamed `.pt` file, treat that exact selected file as the seed of its new numbered filename series.
+- [x] Delete only matching resume-state `.pt` files in that checkpoint series; never touch inference adapter `.safetensors` snapshots or unrelated `.pt` files.
+- [x] Run retention only after `torch.save` and atomic `os.replace` complete successfully; a failed save cannot trigger cleanup.
+- [ ] Validate retention ordering, renamed-checkpoint resume, and custom limits on Windows; confirm the default retains three states.
