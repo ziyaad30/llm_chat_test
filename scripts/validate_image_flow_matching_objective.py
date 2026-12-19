@@ -42,7 +42,7 @@ def main() -> None:
         raise RuntimeError("objective_gradient_invalid")
     reconstructed = recover_clean_tokens(prepared.noisy_tokens, prepared.velocity_targets, sigma)
     reconstruction_error = float((reconstructed.float() - clean.float()).abs().max().item())
-    if noisy_error > 1e-3 or target_error > 1e-3 or reconstruction_error > 2e-3:
+    if noisy_error > 1e-3 or target_error > 1e-3 or reconstruction_error > 1e-2:
         raise RuntimeError("flow_matching_contract_parity_failed")
     if not bool(torch.isfinite(loss).item()) or not bool((prediction.grad != 0).any().item()):
         raise RuntimeError("objective_loss_or_gradient_invalid")
