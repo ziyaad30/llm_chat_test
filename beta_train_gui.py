@@ -62,6 +62,14 @@ def human_bytes(value: int | float | None) -> str:
     return f"{amount:.1f} GB"
 
 
+def gui_settings_file() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return base / "SulphurLoRATrainer" / "gui_settings.json"
+
+
 class TrainerGUI:
     def __init__(self, root: tk.Tk):
         self.root = root
@@ -85,13 +93,37 @@ class TrainerGUI:
         self.current_block = 0
         self.total_blocks = 48
         self._last_loss_file_signature = None
+        self.settings_path = gui_settings_file()
+        self.gui_settings = self._load_gui_settings()
         self._build_style()
         self._build_ui()
+        self.dataset_var.trace_add("write", self._save_gui_settings)
+        self.preprocess_dataset_var.trace_add("write", self._save_gui_settings)
         self._poll_events()
         self._poll_preprocess_events()
         self._refresh_checkpoint_label()
         self._load_loss_history(force=True)
         self._poll_loss_file()
+
+    def _load_gui_settings(self) -> dict:
+        try:
+            data = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def _save_gui_settings(self, *_args):
+        data = {
+            "training_dataset_path": self.dataset_var.get().strip(),
+            "preprocessing_dataset_path": self.preprocess_dataset_var.get().strip(),
+        }
+        try:
+            self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.settings_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            os.replace(temporary, self.settings_path)
+        except OSError as exc:
+            print(f"[GUI settings] Could not save {self.settings_path}: {exc}", file=sys.stderr)
 
     def _build_style(self):
         style = ttk.Style()
@@ -216,7 +248,9 @@ class TrainerGUI:
 
         paths = self._panel(left, "Training files")
         paths.pack(fill="x", pady=(0, 10))
-        self.dataset_var = tk.StringVar()
+        self.dataset_var = tk.StringVar(
+            value=self.gui_settings.get("training_dataset_path", "")
+        )
         self.checkpoint_var = tk.StringVar(value=str(newest_checkpoint(CHECKPOINT_DIR) or CHECKPOINT_DIR / "training_state_001.pt"))
         self.adapter_var = tk.StringVar(value=str(ADAPTER_DIR / "feet_lora.safetensors"))
         self.loss_var = tk.StringVar(value=str(LOSS_LOG))
@@ -330,7 +364,9 @@ class TrainerGUI:
         source.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         # This is the source folder used by the current local preprocessing workflow.
         default_dataset = Path(r"C:\Users\User\PycharmProjects\anotherVideo\captioned_feet")
-        self.preprocess_dataset_var = tk.StringVar(value=str(default_dataset))
+        self.preprocess_dataset_var = tk.StringVar(
+            value=self.gui_settings.get("preprocessing_dataset_path", str(default_dataset))
+        )
         self.preprocess_latents_var = tk.StringVar(value=str(ROOT / "cached_latents"))
         self.preprocess_conditioning_var = tk.StringVar(value=str(ROOT / "cached_conditioning"))
         self._entry_row(source, "Dataset folder", self.preprocess_dataset_var,
