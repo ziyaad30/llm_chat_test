@@ -1,4 +1,4 @@
-"""Two-block real-GGUF streamed checkpoint/backward integration test. Read TODO.md/dev_notes.md."""
+"""All-48-block real-GGUF streamed checkpoint/backward integration test. Read TODO.md/dev_notes.md."""
 from __future__ import annotations
 
 import argparse
