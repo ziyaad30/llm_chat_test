@@ -77,6 +77,13 @@ def main():
             fields.update({"trim_stage": trim_stage, "rss_before_trim_bytes": before,
                            "rss_after_trim_bytes": after,
                            "rss_released_bytes": max(0, before - after)})
+        elif stage == "block_reload":
+            phase, total_reload_calls = details
+            fields.update({
+                "phase": phase,
+                "reload_calls_total": total_reload_calls,
+                "progress_percent": round(100.0 * completed / max(total, 1), 1),
+            })
         else:
             fields["progress_percent"] = round(100.0 * completed / max(total, 1), 1)
         emit(stage, device, **fields)
@@ -114,6 +121,7 @@ def main():
 
     loss = output.float().square().mean()
     backward_started = time.perf_counter()
+    bank.begin_backward_recompute()
     loss.backward()
     if device.type == "cuda":
         torch.cuda.synchronize(device)
@@ -141,6 +149,7 @@ def main():
     video.grad = context.grad = modulation.grad = None
     second_output = bank(video, context, modulation, bounds)
     second_loss = second_output.float().square().mean()
+    bank.begin_backward_recompute()
     second_loss.backward()
     if bank.reload_calls < 4 * len(args.blocks):
         raise RuntimeError("checkpoint_reconstruction_not_observed")
