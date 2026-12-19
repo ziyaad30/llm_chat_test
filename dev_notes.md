@@ -57,7 +57,7 @@ The user supplied a successful GTX 1650 result for `scripts/validate_video_self_
 
 ## Inference working-set trim reference
 
-The existing inference runtime's default process working-set trim interval is 7 completed transformer blocks: after blocks 7, 14, 21, 28, 35 and 42 in a full 48-block pass. Overrides of 3 and 5 were also exercised. See `INFERENCE_MEMORY_NOTES.md`. This is an inference memory policy only; do not add per-projection CUDA cache clearing to the trainer.
+The existing inference runtime's default process working-set trim interval is 7 completed transformer blocks: after blocks 7, 14, 21, 28, 35 and 42 in a full 48-block pass. Overrides of 3 and 5 were also exercised. See `INFERENCE_MEMORY_NOTES.md`. The trainer now independently applies the same 7-block cadence to its own completed block constructions/executions; see the streamed trainer section below. Do not add per-projection CUDA cache clearing.
 
 ## Audio is inference-only for this trainer
 
@@ -109,3 +109,8 @@ The user supplied a successful run of `scripts/validate_video_transformer_block.
 ## All-48-block streamed validation runner
 
 The multi-block integration runner now defaults to all 48 video block IDs rather than the earlier two-block smoke test. Each checkpoint invocation emits a `block_progress` JSON event identifying the block and reload count, including recomputation during backward. The test retains the small 8-token latent geometry by default so the first full-stack check isolates block reconstruction, reverse-order recomputation, and persistent CPU LoRA gradient/update behavior. Override the block list with `--blocks 0 1` for a focused two-block diagnostic. Passing this full-stack test will not by itself establish realistic-sequence memory feasibility; longer latent geometry and memory-bucket measurements remain separate work.
+
+
+## Trainer working-set trimming
+
+The streamed video LoRA bank now defaults to `trim_interval=7`. After every seven completed block constructions during CPU LoRA-bank initialization, and after every seven completed block executions during each streamed forward or checkpoint-recomputed backward pass, it runs Python garbage collection and asks Windows `EmptyWorkingSet` to trim the process working set. On non-Windows systems it makes a best-effort `malloc_trim(0)` call. It does not call `torch.cuda.empty_cache()` and does not pin memory. The integration runner emits `working_set_trim` JSON events with RSS before/after and includes the interval/event count in its final result. Override with `--trim-interval N`; default is 7. The cadence resets between initialization, forward and backward passes so the trim happens after each group of seven completed blocks.
