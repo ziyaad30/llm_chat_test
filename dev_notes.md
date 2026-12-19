@@ -388,3 +388,34 @@ The current `scripts/train_image_dataset.py` accepts both format-version-1 legac
 A review found that the collision scan in `next_snapshot_pair_paths` did not increment its candidate index when a filename was already occupied, which could loop indefinitely on a collision. Fixed by incrementing the index after each occupied pair. This fix is committed; actual Windows/CUDA resume from the user's legacy checkpoint remains pending and must be verified before claiming hardware validation.
 
 To resume the old checkpoint, pass its exact path with `--checkpoint ... --resume`, and repeat the original dataset root and training/model settings. The checkpoint's configuration comparison remains strict; use the same selected image set for a faithful continuation. Dataset additions are supported only when the new selected set contains every image saved in the checkpoint, and all new samples must already have valid latent/context cache pairs.
+
+
+## Initial 10-image top-view feet LoRA proof-of-concept — 2026-12-19
+
+**Purpose and scope**
+
+The user explicitly defined this as a small first experiment: train on **10 top-view feet images** only, to establish whether the still-image LoRA pipeline learns the target visual concept. This is a proof-of-concept for pipeline/LoRA usefulness, not the final dataset, not a broad multi-angle feet training run, and not a claim that the final LoRA is already good.
+
+**Current run command — exact user-approved command**
+
+```bat
+python scripts/train_image_dataset.py --dataset-root "C:\Users\User\PycharmProjects\anotherVideo\captioned_feet" --epochs 5 --gradient-accumulation 2
+```
+
+Do not replace the dataset path, epochs, accumulation, or add flags based on guesses. The user specifically corrected the command to this exact form.
+
+**Important selection caveat**
+
+The current `scripts/train_image_dataset.py` defaults `--limit` to 20 sorted records. Therefore, this exact command selects up to 20 records, not necessarily exactly 10. The intended experiment remains 10 top-view feet images. Check the actual selected record count and filenames in the run output before claiming the experiment used exactly ten. If the folder contains more than ten eligible records, the command needs an explicit limit of 10 for a strictly controlled ten-image run; do not silently alter the user's supplied command.
+
+**Training-log interpretation context**
+
+The CSV columns `epoch, optimizer_step, micro_step, image, loss, rolling_loss_10, sigma, timestep, token_count` describe per-image microsteps and accumulated optimizer updates. With `--gradient-accumulation 2`, two image microsteps contribute gradients before an optimizer update. Loss fluctuates per image; assess the rolling trend and, most importantly, test saved adapters in generation against the base model. A lower loss alone does not prove that the feet LoRA works.
+
+**Current observed sample rows supplied by the user**
+
+The first five rows were from epoch 1 and showed:
+- Images: `foot_010.jpg`, `foot_005.jpeg`, `foot_003.jpeg`, `foot_007.jpg`, `foot_006.jpeg`.
+- Five microsteps and three optimizer-step labels (the third accumulation group was only partially represented in the supplied excerpt).
+- Rolling loss moved from approximately 0.9212 to 0.7674 over those five rows; this is too little data to draw a training-quality conclusion.
+- Token count was 576 for each image.
