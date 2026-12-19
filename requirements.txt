@@ -1,2 +1,4 @@
-# Intentionally no pinned dependencies.
-# Use the existing CUDA-enabled PyTorch environment; do not let pip replace it.
+# Keep the existing CUDA-enabled PyTorch installation; do not install/replace torch here.
+numpy
+gguf
+psutil
