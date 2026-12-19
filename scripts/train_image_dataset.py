@@ -398,7 +398,7 @@ def main() -> None:
             "event": "block_progress", "stage": "checkpoint_resumed",
             "checkpoint": str(args.checkpoint.resolve()), "epoch": start_epoch,
             "next_group_index": resume_group_index,
-            "dataset_extended": bool(saved["dataset_extended"]),
+            "dataset_extended": dataset_extended,
             "dataset_records": len(dataset_images),
             "optimizer_step": optimizer_updates, "micro_step": micro_steps,
             "next_snapshot_index": next_snapshot_index,
