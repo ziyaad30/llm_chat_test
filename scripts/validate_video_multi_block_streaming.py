@@ -12,10 +12,15 @@ from pathlib import Path
 import psutil
 import torch
 
+# Make the repository root importable when this file is launched by absolute path
+# from any working directory (including Windows Desktop/test folders).
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from trainer.video_attention import WIDTH, make_video_position_grid
 from trainer.video_streaming import StreamingVideoLoRABank
 
-ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GGUF = ROOT / "models" / "diffusion_models" / "sulphur-2-distilled-Q4_K_M.gguf"
 DOCUMENTED_GGUF = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\diffusion_models\sulphur-2-distilled-Q4_K_M.gguf")
 
