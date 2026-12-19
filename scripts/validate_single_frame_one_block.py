@@ -167,7 +167,6 @@ def main() -> None:
         "scope": "synthetic_single_frame_geometry_and_one_real_video_block; not_image_vae_or_diffusion_objective",
     }
     print(json.dumps(result, separators=(",", ":")))
-    bank.close if hasattr(bank, "close") else None
     del bank, optimizer, parameters, output, loss, video, context, modulation, bounds
     gc.collect()
 
