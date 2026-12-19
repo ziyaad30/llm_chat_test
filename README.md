@@ -68,7 +68,7 @@ Audio is **not part of the LoRA training scope**. The trainer will optimize vide
 
 
 
-## Current next milestone: real video text cross-attention
+## Validated milestone: real video text cross-attention
 
 `trainer/video_cross_attention.py` implements the video-query/text-context attention path from each block's `attn2`: video Q and text K/V projections, Q/K RMS normalization, 32-head scaled dot-product attention, optional per-head gate, and output projection. All adapters are video-side LoRA; text context is an input and remains free of trainable adapter parameters. No RoPE is applied. Query AdaLN, prompt K/V modulation and the gated residual are intentionally left for the following block-prefix milestone.
 
@@ -80,7 +80,21 @@ python scripts/validate_video_text_cross_attention.py
 
 Defaults use block 0, eight video query tokens, 1024 text-context tokens, rank 2, three optimizer steps and CUDA FP16 when available. The runner compares the zero-LoRA output against a dense reference, checks gradients for video queries and text context, verifies every LoRA factor updates, and reports RAM/VRAM and timings. The user's GTX 1650 run passed with exact dense-reference parity (max absolute error 0.0), finite video/context gradients and nonzero updates to all LoRA A/B factors. Peak RSS was about 1.30 GB and peak CUDA allocation about 179 MiB. This validates the attention slice; the integrated block-prefix test remains pending.
 
-## Integrated video text cross-attention block prefix\n\n`trainer/video_text_cross_attention_block.py` now wraps the attention path with post-attention RMSNorm, query AdaLN (block scale/shift table plus timestep modulation), static prompt K/V modulation, and the timestep-gated residual. The integration runner uses the real GGUF block tables and compares its zero-LoRA output to an independently assembled dense projection reference, then checks backward gradients and LoRA updates:\n\n\`\`\`bash\npython scripts/validate_video_text_cross_attention_block.py\n\`\`\`\n\nThis runner is awaiting the user's GTX 1650 result. It is still only a video attention prefix, not a complete transformer block; audio attention, AV attention and FFN are not included.\n\n## Inference memory reference\n\nThe existing inference working-set trim default is every 7 completed transformer blocks (7, 14, 21, 28, 35, 42 in a full 48-block pass). Tested overrides include 3 and 5. Details are in [INFERENCE_MEMORY_NOTES.md](INFERENCE_MEMORY_NOTES.md). This is documented for inference only and is not a per-block trainer cache-clearing instruction.\n\n## Non-negotiable design constraints
+## Integrated video text cross-attention block prefix
+
+`trainer/video_text_cross_attention_block.py` now wraps the attention path with post-attention RMSNorm, query AdaLN (block scale/shift table plus timestep modulation), static prompt K/V modulation, and the timestep-gated residual. The integration runner uses the real GGUF block tables and compares its zero-LoRA output to an independently assembled dense projection reference, then checks backward gradients and LoRA updates:
+
+```bash
+python scripts/validate_video_text_cross_attention_block.py
+```
+
+This runner is awaiting the user's GTX 1650 result. It is still only a video attention prefix, not a complete transformer block; audio attention, AV attention and FFN are not included.
+
+## Inference memory reference
+
+The existing inference working-set trim default is every 7 completed transformer blocks (7, 14, 21, 28, 35, 42 in a full 48-block pass). Tested overrides include 3 and 5. Details are in [INFERENCE_MEMORY_NOTES.md](INFERENCE_MEMORY_NOTES.md). This is documented for inference only and is not a per-block trainer cache-clearing instruction.
+
+## Non-negotiable design constraints
 
 - No Flask, Gradio, web server, browser UI or chat functionality.
 - Do not dequantize the complete transformer.
