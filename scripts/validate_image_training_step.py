@@ -74,14 +74,7 @@ def main() -> None:
     if text_context.device.type != "cpu":
         text_context = text_context.cpu()
 
-    # Use two spatial tokens so self-attention query/key projections have a
-    # non-degenerate attention distribution and can receive gradients.
-    # These tensors stand in for the frozen AdaLN-single outputs. The real
-    # checkpoint timestep embedder is a separate integration item; zero values
-    # keep this test focused on the real GGUF block/output/loss/optimizer path.
-    timestep_modulation = torch.zeros((1, 1, 9, 4096), dtype=torch.float32)
-    output_timestep_embedding = torch.zeros((1, 1, 4096), dtype=torch.float32)
-
+    # Two spatial tokens avoid degenerate one-token self-attention gradients.
     def progress(stage, *values, **fields):
         if stage == "block_reload":
             block_id, completed, total, phase, reload_total = values
@@ -104,7 +97,7 @@ def main() -> None:
                 "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
                 "vram_allocated_bytes": int(torch.cuda.memory_allocated(device)),
             }, separators=(",", ":")), flush=True)
-        elif stage == "patchify_complete":
+        elif stage in ("patchify_complete", "adaln_complete"):
             print(json.dumps({"event": "block_progress", "stage": stage, **fields},
                              separators=(",", ":")), flush=True)
 
@@ -123,8 +116,6 @@ def main() -> None:
         result = run_still_image_training_step(
             gguf_path=gguf_path, image_latent=latent,
             projected_text_context=text_context,
-            timestep_modulation=timestep_modulation,
-            output_timestep_embedding=output_timestep_embedding,
             bank=bank, optimizer=optimizer, output_head=output_head,
             device=device, block_ids=args.blocks, progress_callback=progress,
         )
@@ -160,7 +151,7 @@ def main() -> None:
         "gguf_path": str(gguf_path.resolve()), "blocks": args.blocks,
         "latent_shape": list(latent.shape), "text_context_shape": list(text_context.shape),
         "text_context_source": "cached_projected_tensor" if args.text_context else "synthetic",
-        "timestep_conditioning_source": "synthetic_zero_modulation",
+        "timestep_conditioning_source": "real_gguf_adaln_single",
         "device": str(device), "compute_dtype": "torch.float16",
         "trainable_parameters": sum(parameter.numel() for parameter in parameters),
         "optimizer_parameter_tensors": len(parameters), "updated_parameter_tensors": updated,
@@ -170,7 +161,7 @@ def main() -> None:
         "vram_reserved_bytes": int(torch.cuda.max_memory_reserved(device)),
         "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
         "elapsed_seconds": round(time.perf_counter() - started, 4),
-        "scope": "real_gguf_patchify_video_blocks_output_head_flow_loss_and_lora_optimizer; AdaLN_timestep_embedder_and_Gemma_connector_not_yet_integrated",
+        "scope": "real_gguf_patchify_adaln_video_blocks_output_head_flow_loss_and_lora_optimizer; Gemma_connector_not_yet_integrated",
     }
     print(json.dumps(result, separators=(",", ":")))
 
