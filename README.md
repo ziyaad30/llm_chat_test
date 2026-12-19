@@ -53,6 +53,18 @@ python scripts/validate_real_projection.py
 
 The runner prints concise JSON progress for GGUF loading, dequantization, forward parity, backward, finite-difference checks, then five repeated Adam updates by default. It verifies both LoRA factors actually change and reports per-step timing plus RAM/VRAM peaks, followed by one JSON result. Adjust with --steps N (1–50). Use `--device cpu` to force CPU or `--gguf PATH` to override the checkpoint. Keep `unittest` for development; this is the primary manual integration command. Do not install a different PyTorch build through this repository's dependency file.
 
+## Current next milestone: real video self-attention
+
+`trainer/video_attention.py` now assembles block-level video self-attention from the real GGUF q/k/v/output projections (plus the optional gate), checkpoint Q/K RMS weights, split video RoPE, and scaled dot-product attention. Each linear projection has FP32 LoRA factors over frozen mmap-backed GGUF weights.
+
+Run the next real-model integration check:
+
+```bash
+python scripts/validate_video_self_attention.py
+```
+
+Defaults use block 0, four video tokens (1 frame × 2 × 2 latent grid), rank 2, three optimizer steps, and CUDA FP16 compute when available. The runner first compares the LoRA-wrapped zero-adapter output against a dense real-GGUF reference, then checks backward gradients and confirms optimizer updates. It reports per-step progress and RAM/VRAM measurements. Override with `--gguf PATH`, `--block N`, `--steps N`, or the geometry options. This is a video self-attention slice, not yet a complete Sulphur transformer block; its hardware validation is pending the user's run.
+
 ## Non-negotiable design constraints
 
 - No Flask, Gradio, web server, browser UI or chat functionality.
