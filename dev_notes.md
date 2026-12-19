@@ -74,4 +74,11 @@ The user supplied a successful run of the temporary audio self-attention diagnos
 
 ## Video text cross-attention block prefix
 
-`trainer/video_text_cross_attention_block.py` adds post-attention RMSNorm, query AdaLN from the block scale/shift table plus timestep modulation, static prompt K/V modulation, video text cross-attention and the timestep-gated residual. LoRA remains limited to video-side attention projections. `scripts/validate_video_text_cross_attention_block.py` compares the integrated zero-LoRA output against a dense real-GGUF reference, then checks video/context gradients and LoRA updates. Hardware validation is pending.
+`trainer/video_text_cross_attention_block.py` adds post-attention RMSNorm, query AdaLN from the block scale/shift table plus timestep modulation, static prompt K/V modulation, video text cross-attention and the timestep-gated residual. LoRA remains limited to video-side attention projections. `scripts/validate_video_text_cross_attention_block.py` compares the integrated zero-LoRA output against a dense real-GGUF reference, then checks video/context gradients and LoRA updates. The user supplied a successful GTX 1650 run: exact dense-reference parity (max absolute error 0.0), finite video/context gradients and nonzero updates to all q/k/v/output/gate LoRA factors over three Adam steps. Peak RSS was 1,292,726,272 bytes and peak CUDA allocation was 196,457,984 bytes. This validates the complete video text cross-attention prefix, but not the preceding self-attention stage or a full transformer block.
+
+
+## Composed video self-attention + text cross-attention prefix
+
+`trainer/video_attention_block_prefix.py` now composes the block's video self-attention and text cross-attention in reference order. It includes self-attention AdaLN, split RoPE, gated residual, then post-self-attention RMSNorm, text-query AdaLN, static prompt K/V modulation, cross-attention and its gated residual. Only video attention projections have LoRA factors. Audio operations and FFN remain omitted.
+
+`scripts/validate_video_attention_block_prefix.py` builds a dense real-GGUF reference for both attention stages, checks output parity, finite gradients through video and text context, and updates across all self- and cross-attention LoRA factors. Hardware validation is pending. This remains an attention prefix, not a complete transformer block.
