@@ -52,7 +52,8 @@ Current implementation: real-GGUF video self-attention has passed the user's GTX
 - [ ] Validate the complete video self-attention + text cross-attention + FFN block on the user's GTX 1650.\n\n## Phase 4 — still-image LoRA training
 The target dataset is still images, not long video clips. Reuse the video-side transformer path with the correct single-image latent/patchification contract. Audio LoRA training is excluded.
 - [x] Add a fast one-block, one-frame geometry smoke test (synthetic hidden states only; not image-VAE validation).
-- [ ] Verify the exact LTX-2.3/Sulphur 2 image VAE latent, patchification and positional-geometry contract.
+- [x] Audit the still-image latent shape, channel/token ordering, frozen `patchify_proj` dimensions and one-frame position-grid convention against the read-only inference reference; implement latent validation/packing and real-GGUF patchifier projection.
+- [ ] Hardware-validate real cached image-VAE latents through `scripts/validate_single_image_patchify.py`; synthetic latent mode validates only packing and projection.
 - [ ] Specify the exact image-training noise/velocity objective and scheduler behavior.
 - [ ] Define still-image dataset, cached image-latent and cached Gemma embedding contracts.
 - [ ] Implement a minimal still-image training step and gradient accumulation.
