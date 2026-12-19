@@ -29,8 +29,8 @@ Read `dev_notes.md` before changing implementation.
 - [ ] Measure activation and gradient memory for realistic sequence buckets.
 - [ ] Select optimizer/state placement from measurements; do not assume bitsandbytes is required.
 
-## Phase 3 — Sulphur 2 paired-block backward
-- [ ] Implement and validate video self-attention backward.
+## Phase 3 — Sulphur 2 paired-block backward\n\nCurrent implementation step: `trainer/video_attention.py` and `scripts/validate_video_self_attention.py` provide the first real-GGUF video self-attention training slice. This is implemented but **not hardware-validated yet**. It covers only video self-attention, not the complete transformer block.
+- [x] Implement GGUF-backed video self-attention forward with LoRA on q/k/v/output (and optional gate) projections, split RoPE, Q/K RMS normalization and SDPA.\n- [ ] Validate real video self-attention forward parity, backward gradients and optimizer updates on the user's GTX 1650.
 - [ ] Implement and validate audio self-attention backward.
 - [ ] Implement text cross-attention backward.
 - [ ] Implement both directions of bidirectional AV attention.
