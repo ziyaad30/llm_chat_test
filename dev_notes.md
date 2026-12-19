@@ -321,3 +321,18 @@ The user ran `scripts/preprocess_image_dataset.py` against the flat local `capti
 The newly processed samples use the real LTX-2.3 image VAE and real Gemma 3 49-layer capture, aggregate caption projection and all eight streamed Sulphur 2 video connector blocks. The final sample's text context was finite CPU FP32 `[1,1024,4096]`; its Gemma conditioning stage took 54.845 seconds. The complete 20-record run took 1,008.872 seconds (16m 48.9s). The run reports only 20 selected records because `--limit 20` was used; it does not establish that all images in the source folder were preprocessed.
 
 **Next implementation milestone:** independently audit the 20 cache pairs, then implement dataset batching and gradient accumulation using cached tensors only (never rerun Gemma during training). Include live CLI step/current-loss/rolling-loss reporting and persisted loss history as already required in the TODO. Keep the initial training subset limited to these 20 records; expand later after the training loop is validated.
+## Cached still-image dataset training loop — implementation — 2026-12-19
+
+Added `scripts/train_image_dataset.py`. It reads the existing flat or Modal dataset through the preprocessor's own `load_dataset` and `cache_key` functions, defaults to the first 20 sorted records, and refuses to train if any selected cache pair is missing or stale. Preflight checks the cache sidecars and fingerprints, then loads and validates CPU FP32 finite image latents and projected text contexts. Gemma and the VAE are never executed during training.
+
+The current model path deliberately uses one-image microsteps because `validate_image_latent` and the current AdaLN helper implement the single-image/single-sigma contract. `--gradient-accumulation N` groups N sequential image microsteps, scales each loss by the actual group size, accumulates gradients, and performs one optimizer update after the group. The training-step API now supports optional gradient clearing, optimizer stepping and loss scaling while preserving the existing one-step defaults.
+
+The runner defaults to block `[0]` for the first dataset-loop integration test; pass an explicit block list to test more blocks. It defaults to one epoch over the first 20 sorted records. It appends per-image losses, rolling-10 mean, sigma, timestep and token count to `training_runs/loss_history.csv`, and emits JSON progress with current/rolling loss, RAM/VRAM, block reload and working-set trim data.
+
+**First hardware command after pulling `trainer-dev`:**
+
+```powershell
+python scripts/train_image_dataset.py --dataset-root "C:\\Users\\User\\PycharmProjects\\anotherVideo\\captioned_feet" --limit 2 --gradient-accumulation 2 --blocks 0
+```
+
+This validates two real cached image/context pairs, a two-microstep accumulated gradient update through real Sulphur block 0, and live loss/history reporting. It is not yet a full 48-block or full 20-image training run. Hardware validation remains pending.
