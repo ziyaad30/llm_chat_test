@@ -108,6 +108,9 @@ class GGUFVideoSelfAttention(nn.Module):
         self._set_norm(tensors, prefix + "q_norm.weight", "q_norm_weight")
         self._set_norm(tensors, prefix + "k_norm.weight", "k_norm_weight")
         gate_weight = prefix + "to_gate_logits.weight"
+        gate_bias = prefix + "to_gate_logits.bias"
+        if (gate_weight in tensors) != (gate_bias in tensors):
+            raise RuntimeError("incomplete_attention_gate_projection")
         self.has_gate = gate_weight in tensors
         if self.has_gate:
             self.to_gate = self.store.tensor(gate_weight).lora_layer(rank, alpha, compute_dtype)
