@@ -180,3 +180,10 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 
 - [x] Add a dedicated preprocessing tab to the Tkinter GUI, reusing the existing CLI preprocessor.
 - [ ] Run and validate preprocessing-tab controls and subprocess lifecycle in the user's Windows CUDA environment.
+
+
+## GUI loss history and notebook styling — implementation
+- [x] Load the selected loss CSV when the GUI opens and draw its existing loss history immediately.
+- [x] Refresh the graph when the selected CSV changes or the file is appended during training; retain the latest loss and rolling-loss values across GUI restarts.
+- [x] Restyle the ttk notebook with dark tab surfaces, high-contrast labels, and no bright outer border.
+- [ ] Verify the appearance and live CSV refresh in the user's Windows Tkinter environment.
