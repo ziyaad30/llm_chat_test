@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import json
 import os
 import random
@@ -368,20 +369,29 @@ def main() -> None:
             expected_config=checkpoint_config, expected_images=dataset_images,
             device=device,
         )
+        # The checkpoint contains a second full CPU copy of the LoRA bank and
+        # AdamW state. The bank/optimizer have already restored their own state;
+        # retain only the small resume cursor and counters, not the loaded tensors.
         start_epoch = int(saved["epoch"])
         optimizer_updates = int(saved["optimizer_updates"])
         micro_steps = int(saved["micro_steps"])
         rolling.extend(float(value) for value in saved["rolling_losses"])
-        if saved["dataset_extended"]:
+        dataset_extended = bool(saved["dataset_extended"])
+        saved_snapshot_index = int(saved["snapshot_index"])
+        saved_next_group_index = int(saved["next_group_index"])
+        saved_order = saved["order"]
+        del saved
+        gc.collect()
+        if dataset_extended:
             # A saved order/cursor is invalid for a larger dataset; start a fresh shuffle.
             resume_group_index = 0
             resume_order = None
         else:
-            resume_group_index = int(saved["next_group_index"])
-            resume_order = saved["order"]
+            resume_group_index = saved_next_group_index
+            resume_order = saved_order
         next_snapshot_index = next_available_snapshot_index(
             adapter_base, checkpoint_base,
-            max(next_snapshot_index, int(saved["snapshot_index"]) + 1),
+            max(next_snapshot_index, saved_snapshot_index + 1),
         )
         last_checkpoint_path = args.checkpoint
         print(json.dumps({
