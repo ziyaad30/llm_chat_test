@@ -186,7 +186,7 @@ class TrainerGUI:
             ("Learning rate", self.lr_var), ("Trim interval", self.trim_var),
             ("Seed", self.seed_var),
         ])
-        self.resume_var = tk.BooleanVar(value=True)
+        self.resume_var = tk.BooleanVar(value=Path(self.checkpoint_var.get()).is_file())
         resume_row = ttk.Frame(settings, style="Panel.TFrame")
         resume_row.pack(fill="x", pady=(10, 0))
         ttk.Checkbutton(resume_row, text="Resume from selected checkpoint",
@@ -401,6 +401,7 @@ class TrainerGUI:
             messagebox.showerror("Trainer not found", f"Could not find:\n{TRAINER}")
             return
         try:
+            self.total_epochs = int(self.epochs_var.get())
             command = self._build_command()
         except (ValueError, OSError) as exc:
             messagebox.showerror("Check settings", str(exc))
