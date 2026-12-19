@@ -240,3 +240,11 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [ ] Treat `working_set_trim` as an activity/log event only; keep it visible in the activity log, but do not let it overwrite the live training progress, percentage, or active sample.
 - [ ] Confirm that the progress bar remains continuous before, during, and after backward-pass trims.
 - Scope note: the user reports this regression occurs only during the backward pass. Do not change the actual trim cadence or training behavior as part of the UI fix.
+
+
+## Training-state checkpoint retention — planned
+- [ ] Add a configurable **Keep last N training states** setting, defaulting to **3**.
+- [ ] After a new numbered `training_state_NNN.pt` has been saved successfully, retain the newest N training-state files and delete only older training-state files beyond that limit.
+- [ ] Never delete the newly written checkpoint before its save is confirmed; preserve the newest valid resume checkpoints if a save fails.
+- [ ] Apply retention only to PyTorch training-state `.pt` files. Do not delete or limit inference adapter `.safetensors` snapshots.
+- [ ] Expose the retention setting in the training interface and pass it through to the trainer; validate ordering, resume behaviour, and the default limit of 3.
