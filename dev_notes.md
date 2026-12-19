@@ -98,3 +98,10 @@ The user supplied a successful run of `scripts/validate_video_transformer_block.
 ## Activation checkpointing milestone
 
 `trainer/video_checkpoint.py` wraps a video block in PyTorch non-reentrant activation checkpointing. The wrapper recomputes block internals during backward while the existing GGUF linear autograd path continues to materialize one frozen projection at a time. `scripts/validate_video_block_checkpoint.py` compares ordinary and checkpointed forward outputs, input gradients and every LoRA parameter gradient on the real GGUF, and verifies that recomputation occurred. This is a single-block activation-recompute proof only. It does not yet evict/reconstruct block objects, schedule reverse-order loading across 48 blocks, or prove sequence-length memory savings. Those remain the next milestones.
+
+
+## Streamed video-block reload prototype
+
+`trainer/video_streaming.py` introduces persistent FP32 CPU LoRA master parameters for a selected set of video blocks. Each checkpoint invocation constructs a fresh `GGUFVideoTransformerBlock`, injects the same persistent LoRA Parameters, executes it, and closes the block object. Non-reentrant checkpointing invokes the closure again during backward, naturally rebuilding blocks in reverse autograd order. The frozen projection autograd context now retains its GGUF reader owner until backward completes, so mmap-backed quantized views remain valid after the transient module closes. LoRA factors are transferred differentiably to the active input device while their master Parameters and AdamW state remain on CPU.
+
+`scripts/validate_video_multi_block_streaming.py` is the next real-GGUF hardware check. It defaults to blocks 0 and 1, reports each stage as `block_progress` with RSS/VRAM, verifies repeated reconstruction through forward and backward, checks input gradients, and uses two optimizer steps so both initially-zero-B LoRA factors can receive nonzero gradients and update. This is a selected two-block prototype only; no 48-block or realistic-sequence memory claim is made until measured on the target GTX 1650.
