@@ -104,4 +104,8 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Add cache-pair preflight validation for latent/context tensors, sidecars, source fingerprints, caption hashes, model fingerprints and target dimensions.
 - [x] Add sequential one-image microsteps with configurable gradient accumulation and one optimizer update per accumulated group.
 - [x] Add live JSON progress with current loss, rolling mean loss, RAM/VRAM, block reload progress and working-set trim events; append per-microstep history to CSV.
-- [ ] Hardware-validate the new dataset loop on two cached images with `--gradient-accumulation 2 --blocks 0` before attempting all 48 blocks.
+- [x] Hardware-validate the new dataset loop on two cached 768x768 images with `--gradient-accumulation 2 --blocks 0`: two microsteps, one accumulated optimizer update, 229,504 trainable parameters, peak VRAM 696,117,760 bytes allocated / 899,678,208 bytes reserved, RSS 1,413,160,960 bytes, elapsed 24.33 s. Full 48-block dataset execution remains pending.
+## Two-image accumulated training — hardware pass — 2026-12-19
+
+- [x] The user ran `scripts/train_image_dataset.py` with 2 cached images, one epoch, gradient accumulation 2 and block 0. Result: 2 microsteps, exactly 1 optimizer update, 229,504 trainable parameters, trim interval 7 (0 trims expected for one block), peak CUDA allocation 696,117,760 bytes, reserved 899,678,208 bytes, RSS 1,413,160,960 bytes, elapsed 24.33 s. The run completed with `status=ok` and wrote `training_runs/loss_history.csv`.
+- [ ] Hardware-validate the same two-image accumulated training path with all 48 video blocks streamed at the real 768x768 / 576-token geometry. This is the next integration test; keep dataset limit 2 and accumulation 2.
