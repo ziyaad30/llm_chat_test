@@ -34,6 +34,7 @@ def resolve_inference_root(image_path: Path, explicit_root: Path | None) -> Path
         # WAN_VIDEO\frames\... without requiring another path argument.
         candidates.extend(image_path.parents)
         candidates.extend([
+            Path(r"C:\Users\User\PycharmProjects\lite_video"),
             Path(r"C:\Users\User\PycharmProjects\WAN_VIDEO"),
             Path(r"C:\Users\User\PycharmProjects\pythonProject"),
         ])
