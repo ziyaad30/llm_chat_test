@@ -38,13 +38,19 @@ class RealGGUFTests(unittest.TestCase):
             self.assertEqual(dense.dtype, torch.float32)
             self.assertTrue(torch.isfinite(dense).all().item())
             self.assertGreater(float(dense.abs().max()), 0.0)
-            del dense
+            bias = source.dequantize_bias("cpu")
+            self.assertIsNotNone(bias, "attention projection bias must be loaded")
+            self.assertEqual(tuple(bias.shape), (source.shape[0],))
+            self.assertTrue(torch.isfinite(bias).all().item())
 
             layer = source.lora_layer(rank=2, alpha=2.0,
                                       compute_dtype=torch.float32)
             x = torch.randn((1, source.shape[1]), dtype=torch.float32,
                             requires_grad=True)
             output = layer(x)
+            reference = torch.nn.functional.linear(x, dense, bias)
+            torch.testing.assert_close(output, reference, rtol=1e-5, atol=1e-5)
+            del reference, bias, dense
             output.square().mean().backward()
             self.assertIsNotNone(x.grad)
             self.assertTrue(torch.isfinite(x.grad).all().item())
