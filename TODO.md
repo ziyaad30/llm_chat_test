@@ -188,3 +188,10 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Refresh the graph when the selected CSV changes or the file is appended during training; retain the latest loss and rolling-loss values across GUI restarts.
 - [x] Restyle the ttk notebook with dark tab surfaces, high-contrast labels, and no bright outer border.
 - [ ] Verify the appearance and live CSV refresh in the user's Windows Tkinter environment.
+
+
+## Desktop GUI dataset-path persistence — 2026-12-19
+- [x] Persist the Training tab's selected dataset folder across Tkinter GUI restarts.
+- [x] Persist the Preprocessing tab's source dataset folder independently, without changing its existing default on first launch.
+- [x] Store settings locally in the Windows user's `%APPDATA%\\SulphurLoRATrainer\\gui_settings.json` (or the standard per-user config directory on non-Windows systems); do not use a web server, browser storage, or repository-relative settings.
+- [x] Save edits immediately through Tkinter variable traces and write atomically so an interrupted write does not leave a partially written settings file.
