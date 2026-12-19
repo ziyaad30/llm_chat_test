@@ -56,9 +56,12 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [ ] Hardware-validate real cached image-VAE latents through `scripts/validate_single_image_patchify.py`; synthetic latent mode validates only packing and projection.
 - [x] Implement the LTX linear flow-matching path and velocity target for still-image tokens: `x_sigma=(1-sigma)*x0+sigma*noise`, target `noise-x0`, timestep `round(sigma*1000)`, full-image unweighted MSE.
 - [x] Implement the official LTX `shifted_logit_normal` and `uniform` timestep samplers, including sequence-length-dependent shift and default parameters; add a CUDA/CPU distribution-range runner. The current LTX-2 trainer config defaults to `shifted_logit_normal`.
-- [ ] Define still-image dataset, cached image-latent and cached Gemma embedding contracts.
-- [ ] Implement a minimal still-image training step and gradient accumulation.
-- [ ] Demonstrate finite loss and repeatable LoRA updates.
+- [x] Define the initial single-image latent `[1,128,1,H/32,W/32]` and already-projected text-context `[1,K,4096]` input contracts. Full cached Gemma/connector contract remains pending.
+- [x] Compose the still-image flow-matching objective, real GGUF patchifier, streamed video LoRA blocks, frozen GGUF output head and optimizer update into a one-image training-step API. Hardware integration check is pending.
+- [ ] Integrate the checkpoint's actual AdaLN-single timestep embedder and verify sigma/timestep scaling against the Sulphur inference path.
+- [ ] Integrate the cached Gemma → embeddings connector → caption projection path and verify exact `[B,K,4096]` context parity.
+- [ ] Add gradient accumulation and dataset batching after the single-step path is hardware-validated.
+- [ ] Hardware-validate finite loss and repeatable LoRA updates through `scripts/validate_image_training_step.py`; initial runner uses synthetic zero timestep modulation.
 - [ ] Save adapters in the format consumed by the existing inference runtime.
 - [ ] Verify a trained adapter using the independent inference implementation.
 
