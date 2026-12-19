@@ -543,28 +543,21 @@ No training loop, loss calculation, checkpoint, optimizer, LoRA rank, or memory 
 Fixed `web_train_app.py` progress parsing so block-level `block_progress` events that do not carry an `image` field retain the most recently reported sample filename. Previously, the initial `training_sample_started` event populated the filename, but subsequent transformer block progress events replaced the progress object with `image=None`, causing the UI to fall back to `—` while training was busy. No trainer or training behavior changed. Windows browser verification remains pending.
 
 
-## Backward-pass working-set trim progress display — 2026-12-19
+## Backward-pass working-set trim progress display — implemented
 
-User observation for a later UI fix: the live progress bar briefly drops to 0 and then returns to its previous value when a `working_set_trim` event appears. The user reports that this happens only during the backward pass.
+Updated `web_train_app.py` so a `working_set_trim` event is retained as the latest activity and written to the activity log, but does not replace the current progress object. The live percentage, completed/total counters, current stage and active sample therefore remain unchanged while the backward-pass trim occurs.
 
-Likely UI event-handling issue: a trim event is being allowed to update/reset the training progress state despite not representing a new training step. Keep `working_set_trim` visible in the activity log, but handle it separately from progress updates. It must not overwrite the current progress percentage, completed/total counts, or active sample.
-
-Fix and validate later. Do not alter the trim operation, trim cadence, or training behavior to solve this display issue.
+The actual trim operation, forward/backward boundary trim, seven-block cadence, and training loop are unchanged. Windows browser verification remains pending.
 
 
-## Training-state checkpoint retention — planned
+## Training-state checkpoint retention — implemented
 
-The user wants automatic cleanup because numbered PyTorch resume-state files are approximately 253 MB each and currently accumulate without an automatic retention limit. Add a configurable setting labelled **Keep last N training states**, with a default of **3**.
+Added a configurable **Keep last N training states** control to the Flask training interface and CLI trainer. The default is **3**; values below 1 are rejected before training starts.
 
-Implementation requirements:
-- Apply retention to numbered `training_state_NNN.pt` resume checkpoints only.
-- After a new checkpoint has been written successfully and atomically, sort the matching training-state files by their numeric snapshot index and keep the newest N; delete only older files beyond the limit.
-- Do not delete the just-written checkpoint or any newest valid recovery checkpoint if saving fails.
-- Do not apply this policy to inference adapter `.safetensors` snapshots; those are separate deliverables and should remain available.
-- Expose the setting in the training UI and pass it to the trainer. Validate the default of 3, custom values, numeric ordering (not lexicographic ordering), and resume/save behaviour.
+After `save_training_checkpoint()` completes its temporary-file write and atomic `os.replace`, the trainer scans only the numbered `.pt` resume-checkpoint series associated with the selected checkpoint filename/prefix, sorts by the numeric suffix (not lexicographically), and removes older entries beyond the configured limit. Adapter `.safetensors` files are not included in this scan.
 
-This is a documentation/planning entry only; no checkpoint code or UI setting has been changed yet.
+Renamed-checkpoint handling: if the user resumes from an unnumbered renamed file such as `my_feet_resume.pt`, that exact selected file is included as the seed checkpoint for the new `my_feet_resume_NNN.pt` series. If the renamed file retains a numbered suffix, it is found through the derived prefix. This avoids hard-coding the literal `training_state_` prefix while keeping cleanup scoped to the selected checkpoint series. Unrelated `.pt` files are not candidates.
 
+Retention is called only after a successful atomic checkpoint save. A save failure therefore cannot trigger deletion. Individual deletion errors are reported in a machine-readable retention event and do not abort training. The progress parser treats both `working_set_trim` and the retention bookkeeping event as activity-only, so neither resets the live training progress.
 
-## Backward-pass working-set trim progress display — follow-up
-The progress-bar reset occurs only during the backward pass when a `working_set_trim` event is emitted. When implementing the UI fix, keep the trim event in the activity log but prevent it from changing the live progress percentage, completed/total counts, or active sample. Do not change the actual working-set trim operation or its seven-block cadence.
+No optimizer, gradient, LoRA, checkpoint payload, training order, trim implementation, or seven-block trim cadence was changed. Source-level verification is complete; Windows/CUDA runtime validation of retention ordering, renamed-checkpoint resume, and browser progress continuity remains pending.
