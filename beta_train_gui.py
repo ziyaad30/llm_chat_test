@@ -157,13 +157,13 @@ class TrainerGUI:
         paths.pack(fill="x", pady=(0, 10))
         self.dataset_var = tk.StringVar()
         self.checkpoint_var = tk.StringVar(value=str(newest_checkpoint(CHECKPOINT_DIR) or CHECKPOINT_DIR / "training_state_001.pt"))
-        self.adapter_var = tk.StringVar(value=str(ADAPTER_DIR / "adapter_001.safetensors"))
+        self.adapter_var = tk.StringVar(value=str(ADAPTER_DIR / "feet_lora.safetensors"))
         self.loss_var = tk.StringVar(value=str(LOSS_LOG))
         self._entry_row(paths, "Dataset folder", self.dataset_var,
                         lambda: self._choose_dir(self.dataset_var))
         self._entry_row(paths, "Checkpoint", self.checkpoint_var,
                         lambda: self._choose_file(self.checkpoint_var, [("Training checkpoint", "*.pt")]))
-        self._entry_row(paths, "Adapter prefix", self.adapter_var,
+        self._entry_row(paths, "Adapter filename / prefix", self.adapter_var,
                         lambda: self._choose_save(self.adapter_var, [("Safetensors", "*.safetensors")]))
         self._entry_row(paths, "Loss CSV", self.loss_var,
                         lambda: self._choose_save(self.loss_var, [("CSV", "*.csv")]))
@@ -180,7 +180,7 @@ class TrainerGUI:
         self.trim_var = tk.StringVar(value="7")
         self.seed_var = tk.StringVar(value="1234")
         self._number_grid(settings, [
-            ("Epochs", self.epochs_var), ("Gradient accumulation", self.accum_var),
+            ("Total epochs (resume target)", self.epochs_var), ("Gradient accumulation", self.accum_var),
             ("Image limit", self.limit_var), ("LoRA rank", self.rank_var),
             ("Width", self.width_var), ("Height", self.height_var),
             ("Learning rate", self.lr_var), ("Trim interval", self.trim_var),
@@ -189,7 +189,7 @@ class TrainerGUI:
         self.resume_var = tk.BooleanVar(value=Path(self.checkpoint_var.get()).is_file())
         resume_row = ttk.Frame(settings, style="Panel.TFrame")
         resume_row.pack(fill="x", pady=(10, 0))
-        ttk.Checkbutton(resume_row, text="Resume from selected checkpoint",
+        ttk.Checkbutton(resume_row, text="Resume from exact checkpoint path",
                         variable=self.resume_var).pack(side="left")
         ttk.Button(resume_row, text="Find latest", command=self._use_latest).pack(side="right")
 
@@ -517,9 +517,13 @@ class TrainerGUI:
         self.reserved_label.configure(text=human_bytes(payload.get("vram_reserved_bytes")))
 
     def _poll_events(self):
+        # Bound UI work per tick so bursts of block events cannot starve redraws or input.
+        processed = 0
+        max_events_per_tick = 200
         try:
-            while True:
+            while processed < max_events_per_tick:
                 kind, value = self.events.get_nowait()
+                processed += 1
                 if kind == "line":
                     try:
                         payload = json.loads(value)
