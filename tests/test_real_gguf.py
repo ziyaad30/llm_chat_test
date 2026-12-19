@@ -29,7 +29,21 @@ class RealGGUFTests(unittest.TestCase):
             self.assertEqual(dense.dtype, torch.float32)
             self.assertTrue(torch.isfinite(dense).all().item())
             self.assertGreater(float(dense.abs().max()), 0.0)
-            del dense, source
+            del dense
+
+            layer = source.lora_layer(rank=2, alpha=2.0,
+                                      compute_dtype=torch.float32)
+            x = torch.randn((1, source.shape[1]), dtype=torch.float32,
+                            requires_grad=True)
+            output = layer(x)
+            output.square().mean().backward()
+            self.assertIsNotNone(x.grad)
+            self.assertTrue(torch.isfinite(x.grad).all().item())
+            self.assertIsNotNone(layer.lora_A.weight.grad)
+            self.assertIsNotNone(layer.lora_B.weight.grad)
+            self.assertTrue(torch.isfinite(layer.lora_A.weight.grad).all().item())
+            self.assertTrue(torch.isfinite(layer.lora_B.weight.grad).all().item())
+            del output, x, layer, source
 
 
 if __name__ == "__main__":
