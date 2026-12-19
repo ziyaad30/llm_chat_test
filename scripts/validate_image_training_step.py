@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 DEFAULT_GGUF = ROOT / "models" / "diffusion_models" / "sulphur-2-distilled-Q4_K_M.gguf"
-DOCUMENTED_GGUF = Path(r"C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\diffusion_models\\sulphur-2-distilled-Q4_K_M.gguf")
+DOCUMENTED_GGUF = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\diffusion_models\sulphur-2-distilled-Q4_K_M.gguf")
 
 from trainer.image_training_step import run_still_image_training_step
 from trainer.video_output_head import GGUFVideoOutputHead
