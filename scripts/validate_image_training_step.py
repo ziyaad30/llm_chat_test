@@ -65,7 +65,7 @@ def main() -> None:
 
     latent = load_tensor(args.latent)
     if latent is None:
-        latent = torch.randn((1, 128, 1, 1, 1), dtype=torch.float32)
+        latent = torch.randn((1, 128, 1, 1, 2), dtype=torch.float32)
     if latent.device.type != "cpu":
         latent = latent.cpu()
     text_context = load_tensor(args.text_context, "text_context")
@@ -74,6 +74,8 @@ def main() -> None:
     if text_context.device.type != "cpu":
         text_context = text_context.cpu()
 
+    # Use two spatial tokens so self-attention query/key projections have a
+    # non-degenerate attention distribution and can receive gradients.
     # These tensors stand in for the frozen AdaLN-single outputs. The real
     # checkpoint timestep embedder is a separate integration item; zero values
     # keep this test focused on the real GGUF block/output/loss/optimizer path.
