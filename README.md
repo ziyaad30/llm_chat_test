@@ -17,31 +17,15 @@ Open a terminal in the repository folder before running the commands below. The 
 
 ## 1. Prepare your image collection
 
-Put your images and their caption files together in one folder. Each image must have a text file with the same name:
-
-```text
-captioned_feet/
-    feet_front_001.jpg
-    feet_front_001.txt
-    feet_side_001.jpg
-    feet_side_001.txt
-    feet_top_001.jpg
-    feet_top_001.txt
-```
+Put all your training images and their matching caption files in the same dataset folder. Every image must have a separate plain-text caption file with the same filename, changing only the extension. For example, if an image is named `sample image.jpg`, its caption file must be named `sample image.txt`.
 
 Supported image formats are JPG, JPEG, PNG and WEBP.
 
-Each caption file should describe its matching image. Save captions as plain text in UTF-8. Keep the trigger word consistent throughout the collection. For this feet dataset, the trigger is:
+Each caption file should describe the image it belongs to. Save captions as plain text in UTF-8. Keep the trigger word consistent throughout the collection. For this feet dataset, the trigger is `FootDetailX`.
 
-```text
-FootDetailX
-```
+For example, the caption for a close-up photograph showing both soles from above, with the toes naturally relaxed, could be:
 
-For example, a caption could be:
-
-```text
-FootDetailX close-up view of both feet from above, toes relaxed, natural skin texture.
-```
+> FootDetailX, close-up view of both soles from above, toes naturally relaxed, realistic skin texture.
 
 Describe what is actually visible in each image. Include useful differences such as the camera view, foot position and toe position. Avoid copying one caption across images that show noticeably different views.
 
