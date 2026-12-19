@@ -118,3 +118,9 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [ ] Hardware-validate SafeTensors export and open it with the reusable inference `LoRAStore` to verify discovered targets and projection parity.
 
 - [x] Include the optional video text-cross-attention gate projection (`attn2.to_gate_logits`) in the inference-compatible export mapping and correct the final JSON result formatting.
+
+
+## Automatic full-model block selection — 2026-12-19
+
+- [x] Change `scripts/train_image_dataset.py` so `--blocks` defaults to all 48 Sulphur 2 video transformer blocks (`0` through `47`). Full-model training no longer requires manually listing block IDs.
+- [ ] Hardware-validate full 48-block training. An explicit `--blocks` argument remains available only for deliberate partial-block tests.
