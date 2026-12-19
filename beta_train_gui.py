@@ -82,6 +82,9 @@ class TrainerGUI:
         self.events: queue.Queue = queue.Queue()
         self.preprocess_proc: subprocess.Popen | None = None
         self.preprocess_events: queue.Queue = queue.Queue()
+        self.preprocess_error_payload: dict | None = None
+        self.preprocess_output_tail: list[str] = []
+        self.preprocess_stop_requested = False
         self.started_at = 0.0
         self.last_loss: float | None = None
         self.loss_values: list[float] = []
@@ -336,8 +339,7 @@ class TrainerGUI:
         self.loss_canvas.pack(fill="x", pady=(8, 0))
         self.loss_canvas.bind("<Configure>", lambda _e: self._draw_loss())
 
-        logs = self._panel(right, "Live event stream")
-        logs.grid(row=3, column=0, sticky="nsew")
+        logs = self._panel(right, "Live event stream")        logs.grid(row=3, column=0, sticky="nsew")
         logs.rowconfigure(0, weight=1)
         logs.columnconfigure(0, weight=1)
         log_wrap = ttk.Frame(logs, style="Panel.TFrame")
@@ -496,8 +498,7 @@ class TrainerGUI:
                 "Training is running",
                 "Stop training before preprocessing. Both operations use the GPU and model assets.",
             )
-            return
-        if not PREPROCESSOR.is_file():
+            return        if not PREPROCESSOR.is_file():
             messagebox.showerror("Preprocessor not found", f"Could not find:\n{PREPROCESSOR}")
             return
         try:
@@ -506,6 +507,9 @@ class TrainerGUI:
             messagebox.showerror("Check preprocessing settings", str(exc))
             return
 
+        self.preprocess_error_payload = None
+        self.preprocess_output_tail = []
+        self.preprocess_stop_requested = False
         self._append_preprocess_log("COMMAND: " + subprocess.list2cmdline(command))
         self._append_preprocess_log("Launching preprocessing…")
         creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
@@ -521,10 +525,13 @@ class TrainerGUI:
         self.preprocess_status.configure(text="Running")
         self.preprocess_start_button.configure(state="disabled")
         self.preprocess_stop_button.configure(state="normal")
-        threading.Thread(target=self._read_preprocess_output, daemon=True).start()
+        threading.Thread(
+            target=self._read_preprocess_output,
+            args=(self.preprocess_proc,),
+            daemon=True,
+        ).start()
 
-    def _read_preprocess_output(self):
-        process = self.preprocess_proc
+    def _read_preprocess_output(self, process: subprocess.Popen):
         if process is None or process.stdout is None:
             return
         for line in process.stdout:
@@ -539,6 +546,9 @@ class TrainerGUI:
                 processed += 1
                 if kind == "line":
                     self._append_preprocess_log(value)
+                    self.preprocess_output_tail.append(value)
+                    if len(self.preprocess_output_tail) > 20:
+                        del self.preprocess_output_tail[:-20]
                     try:
                         payload = json.loads(value)
                     except (json.JSONDecodeError, TypeError):
@@ -555,17 +565,53 @@ class TrainerGUI:
                     elif isinstance(payload, dict) and payload.get("status") == "ok":
                         self.preprocess_status.configure(text="Completed successfully")
                     elif isinstance(payload, dict) and payload.get("status") == "error":
-                        self.preprocess_status.configure(text="Failed")
+                        self.preprocess_error_payload = payload
+                        self.preprocess_status.configure(text="Failed — see error details")
+                        error_text = self._format_preprocess_error(payload)
+                        self._append_preprocess_log("PREPROCESSING ERROR: " + error_text)
                 elif kind == "exit":
                     self.preprocess_start_button.configure(state="normal")
                     self.preprocess_stop_button.configure(state="disabled")
-                    self.preprocess_status.configure(
-                        text="Completed successfully" if value == 0 else f"Exited with code {value}"
-                    )
+                    if self.preprocess_stop_requested:
+                        self.preprocess_status.configure(text="Stopped")
+                    elif value == 0:
+                        self.preprocess_status.configure(text="Completed successfully")
+                    else:
+                        self.preprocess_status.configure(text="Failed — see error details")
+                        details = self._format_preprocess_error(self.preprocess_error_payload)
+                        if not details:
+                            details = "\n".join(self.preprocess_output_tail[-12:]).strip()
+                        if not details:
+                            details = "The process exited without reporting an error message."
+                        messagebox.showerror(
+                            "Preprocessing failed",
+                            f"Preprocessing exited with code {value}.\n\n{details}",
+                            parent=self.root,
+                        )
                     self.preprocess_proc = None
         except queue.Empty:
             pass
         self.root.after(100, self._poll_preprocess_events)
+
+    @staticmethod
+    def _format_preprocess_error(payload: dict | None) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        error = str(payload.get("error", "")).strip()
+        error_type = str(payload.get("error_type", "PreprocessingError")).strip()
+        if not error:
+            return ""
+        known_prefixes = {
+            "matching_caption_file_not_found:": "Missing caption file:",
+            "empty_caption_file:": "Caption file is empty:",
+            "dataset_image_missing_or_unsupported:": "Dataset image is missing or unsupported:",
+            "model_asset_not_found:": "Model asset not found:",
+            "dataset_root_not_found:": "Dataset folder not found:",
+        }
+        for prefix, readable in known_prefixes.items():
+            if error.startswith(prefix):
+                return f"{readable}\n{error[len(prefix):]}"
+        return f"{error_type}: {error}"
 
     def stop_preprocessing(self):
         if self.preprocess_proc and self.preprocess_proc.poll() is None:
@@ -573,6 +619,7 @@ class TrainerGUI:
                 "Stop preprocessing?",
                 "This terminates the current preprocessing process. Completed cache files remain available.",
             ):
+                self.preprocess_stop_requested = True
                 self.preprocess_proc.terminate()
                 self._append_preprocess_log("Stop requested. Completed cache files are preserved.")
 
@@ -696,8 +743,7 @@ class TrainerGUI:
         self._load_loss_history()
         self.root.after(1000, self._poll_loss_file)
 
-    def _draw_loss(self):
-        canvas = self.loss_canvas
+    def _draw_loss(self):        canvas = self.loss_canvas
         canvas.delete("all")
         width = max(10, canvas.winfo_width())
         height = max(10, canvas.winfo_height())
@@ -896,8 +942,7 @@ class TrainerGUI:
         self.reserved_label.configure(text=human_bytes(payload.get("vram_reserved_bytes")))
 
     def _poll_events(self):
-        # Bound UI work per tick so bursts of block events cannot starve redraws or input.
-        processed = 0
+        # Bound UI work per tick so bursts of block events cannot starve redraws or input.        processed = 0
         max_events_per_tick = 200
         try:
             while processed < max_events_per_tick:
