@@ -275,12 +275,18 @@ The script reuses the existing one-image VAE exporter and real conditioning runn
 
 Cache sidecar metadata records the source image fingerprint, exact caption hash, model asset fingerprints, target dimensions and cache paths. A current cache is skipped on subsequent runs; changed image/caption/model asset/dimensions cause regeneration. Use `--force` to rebuild regardless.
 
-The script defaults to the already hardware-tested 256×256 image preprocessing size. Both dimensions must be multiples of 32. Larger training resolution remains an explicit choice and requires its own memory validation.
+The script defaults to the existing Modal training bucket of 768×768 (one still-image frame); both dimensions must be multiples of 32. The 256×256 VAE path has been hardware-tested, but the 768×768 dataset resolution has not yet been measured on the GTX 1650. Start with `--limit 1` at 768×768 before preprocessing the full dataset.
 
-**Run against the local copy of the Modal volume** (the folder supplied to `--dataset-root` must contain `dataset.json`, `images/` and `captions/`):
+**Download the existing Modal dataset first** to a new local destination (do not pre-create the destination directory, so Modal creates it as the dataset root), then preprocess it. Modal documents recursive folder downloads with `modal volume get`; see its [CLI reference](https://modal.com/docs/cli/latest/volume):
 
 ```powershell
-python scripts/preprocess_image_dataset.py --dataset-root "FULL_PATH_TO_FEET_DATASET"
+modal volume get h3-models feet_dataset "C:\\Users\\User\\Desktop\\tests\\llm_chat_test\\feet_dataset"
 ```
 
-The implementation is committed, but dataset-wide hardware execution is pending. Do not mark preprocessing hardware validation complete until the user supplies the final JSON summary.
+The folder supplied to `--dataset-root` must contain `dataset.json`, `images/` and `captions/`:
+
+```powershell
+python scripts/preprocess_image_dataset.py --dataset-root "C:\\Users\\User\\Desktop\\tests\\llm_chat_test\\feet_dataset" --limit 1
+```
+
+After the one-record 768×768 check succeeds, run the same command without `--limit 1` to process every manifest record. The implementation is committed, but dataset-wide hardware execution is pending. Do not mark preprocessing hardware validation complete until the user supplies the final JSON summary.
