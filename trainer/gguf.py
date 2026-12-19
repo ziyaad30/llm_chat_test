@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from gguf import GGUFReader
+from gguf.quants import dequantize
+
+
+class GGUFLinearSource:
+    """A lazy reference to one tensor in a memory-mapped GGUF file.
+
+    The reader owns the mmap. This object deliberately keeps only the raw
+    NumPy view and metadata; it never materializes a dense model tensor.
+    """
+
+    def __init__(self, reader: GGUFReader, tensor: Any):
+        self.reader = reader
+        self.name = str(tensor.name)
+        self.raw = tensor.data
+        self.qtype = tensor.tensor_type
+        self.shape = tuple(reversed([int(x) for x in tensor.shape]))
+        self.n_elements = int(tensor.n_elements)
+
+        expected = 1
+        for dimension in self.shape:
+            if dimension <= 0:
+                raise ValueError(f"Invalid dimension in {self.name}: {self.shape}")
+            expected *= dimension
+        if expected != self.n_elements:
+            raise ValueError(f"GGUF element-count mismatch for {self.name}")
+
+    @property
+    def quantization(self) -> str:
+        return str(self.qtype.name)
+
+    def dequantize(self, device: torch.device | str = "cpu") -> torch.Tensor:
+        return dequantize_gguf_array(
+            self.raw, self.qtype, self.shape, torch.device(device)
+        )
+
+
+class GGUFLinearStore:
+    """Owns a GGUFReader and exposes named 2-D linear weights lazily."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        if not self.path.is_file():
+            raise FileNotFoundError(self.path)
+        self.reader = GGUFReader(str(self.path), "r")
+        self._tensors = {str(t.name): t for t in self.reader.tensors}
+
+    def names(self) -> tuple[str, ...]:
+        return tuple(self._tensors)
+
+    def tensor(self, name: str) -> GGUFLinearSource:
+        try:
+            tensor = self._tensors[name]
+        except KeyError as exc:
+            raise KeyError(f"GGUF tensor not found: {name}") from exc
+        source = GGUFLinearSource(self.reader, tensor)
+        if len(source.shape) != 2:
+            raise ValueError(f"{name} is not a matrix: {source.shape}")
+        return source
+
+    def close(self) -> None:
+        # Drop tensor views before releasing the reader/mmap.
+        self._tensors.clear()
+        self.reader = None
+
+    def __enter__(self) -> "GGUFLinearStore":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+
+def dequantize_gguf_array(
+    raw: np.ndarray,
+    qtype: Any,
+    shape: tuple[int, ...],
+    device: torch.device,
+) -> torch.Tensor:
+    """Dequantize exactly one selected GGUF tensor, in PyTorch orientation."""
+    array = np.asarray(raw)
+    if getattr(qtype, "name", None) == "F32":
+        dense = np.asarray(array, dtype=np.float32)
+    else:
+        dense = dequantize(array, qtype)
+        dense = np.asarray(dense, dtype=np.float32)
+
+    expected = int(np.prod(shape, dtype=np.int64))
+    if dense.size != expected:
+        raise ValueError(
+            f"Dequantized element count mismatch: got {dense.size}, expected {expected}"
+        )
+    dense = dense.reshape(shape)
+    if not np.isfinite(dense).all():
+        raise ValueError("GGUF tensor contains non-finite values")
+    if not dense.flags.writeable:
+        dense = np.array(dense, copy=True)
+    # The dense matrix is created only for this active projection.
+    return torch.from_numpy(dense).to(device=device)
