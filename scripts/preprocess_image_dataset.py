@@ -56,49 +56,81 @@ def cache_key(relative_image: str) -> str:
 
 def load_dataset(dataset_root: Path) -> list[dict]:
     root = dataset_root.expanduser().resolve()
+    if not root.is_dir():
+        raise FileNotFoundError(f"dataset_root_not_found:{root}")
+
     manifest = root / "dataset.json"
     images_dir = root / "images"
     captions_dir = root / "captions"
-    if not manifest.is_file():
-        raise FileNotFoundError(f"dataset_manifest_not_found:{manifest}")
-    if not images_dir.is_dir() or not captions_dir.is_dir():
-        raise FileNotFoundError("dataset_root_must_contain_images_and_captions_directories")
-    records = json.loads(manifest.read_text(encoding="utf-8-sig"))
-    if not isinstance(records, list) or not records:
-        raise ValueError("dataset_json_must_be_a_non_empty_array")
     validated = []
-    seen = set()
-    for index, record in enumerate(records):
-        if not isinstance(record, dict):
-            raise ValueError(f"dataset_record_{index}_must_be_an_object")
-        relative = record.get("video")
-        caption = record.get("caption")
-        if not isinstance(relative, str) or not relative.strip():
-            raise ValueError(f"dataset_record_{index}_missing_video_path")
-        if not isinstance(caption, str) or not caption.strip():
-            raise ValueError(f"dataset_record_{index}_missing_caption")
-        relative_path = Path(relative)
-        if relative_path.is_absolute() or ".." in relative_path.parts:
-            raise ValueError(f"dataset_record_{index}_video_path_must_be_relative")
-        image = (root / relative_path).resolve()
-        try:
-            image.relative_to(images_dir.resolve())
-        except ValueError as exc:
-            raise ValueError(f"dataset_record_{index}_image_must_resolve_under_images") from exc
-        if image.suffix.lower() not in IMAGE_EXTENSIONS or not image.is_file():
-            raise FileNotFoundError(f"dataset_image_missing_or_unsupported:{image}")
-        normalized = relative.replace("\\", "/")
-        if normalized in seen:
-            raise ValueError(f"duplicate_dataset_image:{normalized}")
-        seen.add(normalized)
+
+    # Modal's canonical dataset format: dataset.json plus images/ and captions/.
+    if manifest.is_file():
+        if not images_dir.is_dir() or not captions_dir.is_dir():
+            raise FileNotFoundError(
+                "manifest_dataset_must_contain_images_and_captions_directories"
+            )
+        records = json.loads(manifest.read_text(encoding="utf-8-sig"))
+        if not isinstance(records, list) or not records:
+            raise ValueError("dataset_json_must_be_a_non_empty_array")
+        seen = set()
+        for index, record in enumerate(records):
+            if not isinstance(record, dict):
+                raise ValueError(f"dataset_record_{index}_must_be_an_object")
+            relative = record.get("video")
+            caption = record.get("caption")
+            if not isinstance(relative, str) or not relative.strip():
+                raise ValueError(f"dataset_record_{index}_missing_video_path")
+            if not isinstance(caption, str) or not caption.strip():
+                raise ValueError(f"dataset_record_{index}_missing_caption")
+            relative_path = Path(relative)
+            if relative_path.is_absolute() or ".." in relative_path.parts:
+                raise ValueError(f"dataset_record_{index}_video_path_must_be_relative")
+            image = (root / relative_path).resolve()
+            try:
+                image.relative_to(images_dir.resolve())
+            except ValueError as exc:
+                raise ValueError(
+                    f"dataset_record_{index}_image_must_resolve_under_images"
+                ) from exc
+            if image.suffix.lower() not in IMAGE_EXTENSIONS or not image.is_file():
+                raise FileNotFoundError(f"dataset_image_missing_or_unsupported:{image}")
+            normalized = relative.replace("\\", "/")
+            if normalized in seen:
+                raise ValueError(f"duplicate_dataset_image:{normalized}")
+            seen.add(normalized)
+            validated.append({
+                "index": index,
+                "relative_image": normalized,
+                "image": image,
+                "caption": caption.strip(),
+            })
+        return validated
+
+    # Local captioned_feet staging format: flat image + same-stem .txt pairs.
+    image_files = sorted(
+        path for path in root.iterdir()
+        if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+    )
+    if not image_files:
+        raise FileNotFoundError(
+            f"no_dataset_json_or_flat_image_files_found:{root}"
+        )
+    for index, image in enumerate(image_files):
+        caption_path = image.with_suffix(".txt")
+        if not caption_path.is_file():
+            raise FileNotFoundError(f"matching_caption_file_not_found:{caption_path}")
+        caption = caption_path.read_text(encoding="utf-8-sig").strip()
+        if not caption:
+            raise ValueError(f"empty_caption_file:{caption_path}")
         validated.append({
             "index": index,
-            "relative_image": normalized,
-            "image": image,
-            "caption": caption.strip(),
+            "relative_image": image.name,
+            "image": image.resolve(),
+            "caption": caption,
+            "caption_file": str(caption_path.resolve()),
         })
     return validated
-
 
 def metadata_matches(
     metadata_path: Path,
@@ -142,7 +174,7 @@ def run_child(command: list[str], sample_index: int, stage: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-root", type=Path, required=True,
-                        help="Local copy/mount of feet_dataset containing dataset.json, images/, captions/.")
+                        help="Modal feet_dataset (dataset.json/images/captions) or flat image/.txt pairs such as captioned_feet.")
     parser.add_argument("--latents-dir", type=Path, default=ROOT / "cached_latents")
     parser.add_argument("--conditioning-dir", type=Path, default=ROOT / "cached_conditioning")
     parser.add_argument("--width", type=int, default=768)
@@ -260,7 +292,8 @@ def main() -> None:
         "status": "ok",
         "test": "preprocess_still_image_training_dataset",
         "dataset_root": str(args.dataset_root.expanduser().resolve()),
-        "manifest": str((args.dataset_root.expanduser().resolve() / "dataset.json")),
+        "manifest": str((args.dataset_root.expanduser().resolve() / "dataset.json")) if (args.dataset_root.expanduser().resolve() / "dataset.json").is_file() else None,
+        "dataset_format": "modal_manifest" if (args.dataset_root.expanduser().resolve() / "dataset.json").is_file() else "flat_image_caption_pairs",
         "records_selected": len(records),
         "processed": processed,
         "skipped_current_cache": skipped,
