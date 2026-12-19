@@ -1,6 +1,7 @@
 # TODO
 
 ## Beta desktop GUI
+- [x] Make resume explicitly opt-in in the GUI so a fresh GUI run matches the CLI default; release the deserialized checkpoint tensor copy immediately after restoring state to avoid retaining a second CPU copy of the LoRA bank and AdamW state throughout training.
 - [x] Add `beta_train_gui.py`, a dark-mode Tkinter front end that launches the existing trainer as a subprocess.
 - [x] Display per-block forward/backward progress, LoRA-bank initialization, sample identity, optimizer/checkpoint events, loss and RAM/VRAM metrics.
 - [x] Make epoch count user-configurable, expose exact resume checkpoint path and adapter output filename/prefix.
