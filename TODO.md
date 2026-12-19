@@ -33,13 +33,11 @@ Read `dev_notes.md` before changing implementation.
 
 ## Phase 3 — Sulphur 2 paired-block backward
 
-Current implementation: real-GGUF video self-attention has passed the user's GTX 1650 integration run. Audio self-attention is now implemented and awaiting its real-GGUF hardware run. Neither component constitutes a complete transformer block.
+Current implementation: real-GGUF video self-attention has passed the user's GTX 1650 integration run. Audio is intentionally excluded from LoRA training; see AUDIO_ARCHITECTURE_NOTES.md for reference notes only.
 - [x] Implement GGUF-backed video self-attention forward with LoRA on q/k/v/output (and optional gate) projections, split RoPE, Q/K RMS normalization and SDPA.
 - [x] Validate real video self-attention forward parity, backward gradients and optimizer updates on the user's GTX 1650.
-- [x] Implement GGUF-backed audio self-attention with LoRA q/k/v/output (and optional gate), Q/K RMS normalization, causal audio patchifier bounds, 1D split RoPE and SDPA.
-- [ ] Validate audio self-attention forward parity, backward gradients and optimizer updates on the user's GTX 1650.
 - [ ] Implement text cross-attention backward.
-- [ ] Implement both directions of bidirectional AV attention.
+- [ ] Implement required video-side cross-attention and AV conditioning while keeping audio weights frozen and non-trainable.
 - [ ] Implement normalization, RoPE, AdaLN, gates, residuals and FFN backward.
 - [ ] Verify one complete paired video/audio block against a reference.
 
