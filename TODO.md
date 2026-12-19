@@ -168,3 +168,11 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - **User's current training command (preserve exactly; do not silently add or change options):**
   `python scripts/train_image_dataset.py --dataset-root "C:\\Users\\User\\PycharmProjects\\anotherVideo\\captioned_feet" --epochs 5 --gradient-accumulation 2`
 - The command above uses the trainer defaults for all options not supplied. In particular, the script's default image limit is 20; verify the selected record count in the run output against the intended 10-image test set.
+
+
+## Tkinter GUI editing and memory reporting follow-up — 2026-12-19
+
+- [x] Add Windows right-click Cut/Copy/Paste/Select all menus to all editable GUI path/settings fields.
+- [x] Add right-click Copy/Select all to the read-only live event log, plus Ctrl+A selection support.
+- [x] Rename the RAM metric to "TRAINER PROCESS RSS": it reports the child trainer's RSS from its own process, not combined GUI + trainer memory or total system RAM.
+- [ ] Later investigate the higher observed memory footprint when launched from the GUI. Compare the GUI parent and trainer child process RSS separately against the command-line run, and verify whether the trim events reflect only the trainer child's working set.
