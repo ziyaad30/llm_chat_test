@@ -41,11 +41,11 @@ Current implementation: real-GGUF video self-attention has passed the user's GTX
 - [x] Implement query AdaLN, prompt K/V modulation and gated residual around video text cross-attention in a video-only block-prefix module.
 - [x] Validate the integrated video text cross-attention block prefix on the user's GTX 1650.
 - [x] Compose video self-attention and video text cross-attention in their real block order, including self-attention AdaLN/RoPE/residual and text-attention prompt modulation/residual.
-- [ ] Validate the composed video self-attention + text cross-attention prefix on the user's GTX 1650.
-- [ ] Implement normalization, RoPE, AdaLN, gates, residuals and FFN backward.
+- [x] Validate the composed video self-attention + text cross-attention prefix on the user's GTX 1650 (exact parity; all 20 attention LoRA factors updated).
+- [x] Implement video FFN forward/backward with AdaLN scale/shift/gate, tanh-approximate GELU, and LoRA on both FFN projections; hardware validation pending.
 - [ ] Verify one complete paired video/audio block against a reference.
 
-## Phase 4 — diffusion training
+- [ ] Validate the complete video self-attention + text cross-attention + FFN block on the user's GTX 1650.\n\n## Phase 4 — diffusion training
 - [ ] Specify the exact LTX-2.3/Sulphur 2 noise/velocity objective and scheduler behavior.
 - [ ] Define dataset, latent, audio and cached Gemma embedding contracts.
 - [ ] Implement a minimal training step and gradient accumulation.
