@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import sys
@@ -50,7 +51,10 @@ def main() -> int:
     parser.add_argument("--gguf", type=Path, default=None)
     parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     parser.add_argument("--seed", type=int, default=1234)
+    parser.add_argument("--steps", type=int, default=5, help="Repeated real-GGUF optimizer steps.")
     args = parser.parse_args()
+    if args.steps < 1 or args.steps > 50:
+        raise ValueError("--steps must be between 1 and 50.")
 
     path = args.gguf or (
         DEFAULT_GGUF if DEFAULT_GGUF.is_file() else DOCUMENTED_GGUF
@@ -163,6 +167,63 @@ def main() -> int:
         emit("lora_finite_difference_passed", results=finite_difference,
              **memory(device))
 
+        # Drop the full-precision parity reference before repeated training.
+        del reference_weight, reference_bias, x, probe, loss
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        optimizer = torch.optim.Adam(
+            (layer.lora_A.weight, layer.lora_B.weight), lr=1e-3
+        )
+        initial_a = layer.lora_A.weight.detach().clone()
+        initial_b = layer.lora_B.weight.detach().clone()
+        step_losses = []
+        step_seconds = []
+        rss_peak = memory(device)["ram_rss_bytes"]
+        vram_peak = 0
+        emit("repeated_training_started", steps=args.steps, **memory(device))
+        for step in range(1, args.steps + 1):
+            optimizer.zero_grad(set_to_none=True)
+            step_x = torch.randn((1, in_features), device=device,
+                                 dtype=torch.float32, requires_grad=True)
+            step_started = time.perf_counter()
+            step_output = layer(step_x)
+            step_loss = step_output.float().square().mean()
+            if not torch.isfinite(step_loss):
+                raise RuntimeError(f"Non-finite training loss at step {step}.")
+            step_loss.backward()
+            if step_x.grad is None or not torch.isfinite(step_x.grad).all():
+                raise RuntimeError(f"Invalid input gradient at step {step}.")
+            if any(p.grad is None or not torch.isfinite(p.grad).all()
+                   for p in (layer.lora_A.weight, layer.lora_B.weight)):
+                raise RuntimeError(f"Invalid LoRA gradient at step {step}.")
+            optimizer.step()
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            duration = time.perf_counter() - step_started
+            step_losses.append(float(step_loss.detach().item()))
+            step_seconds.append(round(duration, 4))
+            stats = memory(device)
+            rss_peak = max(rss_peak, stats["ram_rss_bytes"])
+            vram_peak = max(vram_peak, stats.get("vram_peak_allocated_bytes", 0))
+            emit("optimizer_step", step=step, total=args.steps,
+                 loss=step_losses[-1], seconds=step_seconds[-1], **stats)
+            del step_x, step_output, step_loss
+        delta_a = float((layer.lora_A.weight.detach() - initial_a).abs().max().item())
+        delta_b = float((layer.lora_B.weight.detach() - initial_b).abs().max().item())
+        if delta_a == 0.0 or delta_b == 0.0:
+            raise RuntimeError(
+                f"Optimizer did not update both LoRA factors: A={delta_a}, B={delta_b}"
+            )
+        del initial_a, initial_b, optimizer
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        after_training = memory(device)
+        emit("repeated_training_passed", max_lora_a_change=delta_a,
+             max_lora_b_change=delta_b, peak_ram_rss_bytes=rss_peak,
+             peak_vram_allocated_bytes=vram_peak, **after_training)
+
         result = {
             "status": "ok",
             "test": "real_sulphur_gguf_projection_lora",
@@ -172,6 +233,13 @@ def main() -> int:
             "device": str(device),
             "forward_max_abs_error": parity_max_abs,
             "finite_difference": finite_difference,
+            "optimizer_steps": args.steps,
+            "step_losses": step_losses,
+            "step_seconds": step_seconds,
+            "max_lora_a_change": delta_a,
+            "max_lora_b_change": delta_b,
+            "peak_ram_rss_bytes": rss_peak,
+            "peak_vram_allocated_bytes": vram_peak,
             "dequant_seconds": round(dequant_seconds, 4),
             "forward_seconds": round(parity_seconds, 4),
             "backward_seconds": round(backward_seconds, 4),
