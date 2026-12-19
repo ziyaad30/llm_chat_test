@@ -80,3 +80,12 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [ ] GTX 1650 4 GB VRAM; FP16 CUDA compute initially, FP32 LoRA master parameters.
 - [ ] 16 GB system RAM; ordinary CPU memory by default, no full-model pinning.
 - [ ] Never claim the complete trainer fits or is performant until measured.
+
+
+## Dataset preprocessing and conditioning cache
+
+- [x] Add `scripts/preprocess_image_dataset.py` for the existing Modal `feet_dataset` layout: read the `dataset.json` array with `video: "images/<filename>"` and inline `caption`, resolving each image under `images/` and requiring the sibling `captions/` directory.
+- [x] Generate both CPU FP32 image-VAE latent caches and CPU FP32 Gemma → LTX projection → eight-block video-context caches, keyed by the manifest image path.
+- [x] Process records sequentially and run VAE export and Gemma conditioning in separate child processes, so Windows releases native model memory before the next stage/sample. No training or live Gemma execution is part of the training step.
+- [x] Add resumable cache validation using image size/mtime, caption SHA-256, model asset path/size/mtime and target dimensions; `--force` rebuilds entries.
+- [ ] Run the dataset preprocessor on the user's local copy of Modal `h3-models/feet_dataset`; verify all records produce matching latent/context cache pairs and record memory/timing.
