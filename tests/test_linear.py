@@ -10,7 +10,7 @@ from trainer.gguf import dequantize_gguf_array
 
 def fake_dequant(qweight, qtype, shape, device):
     # Test-only stand-in: qweight contains a dense FP32 reference matrix.
-    return qweight.reshape(shape).to(device=device, dtype=torch.float32)
+    return torch.as_tensor(qweight).reshape(shape).to(device=device, dtype=torch.float32)
 
 
 class FrozenLinearTests(unittest.TestCase):
@@ -20,6 +20,21 @@ class FrozenLinearTests(unittest.TestCase):
                                        (3, 4), torch.device("cpu"))
         self.assertEqual(tuple(actual.shape), (3, 4))
         torch.testing.assert_close(actual, torch.from_numpy(raw.reshape(3, 4)))
+
+    def test_mmap_numpy_storage_forward_and_input_gradient(self):
+        torch.manual_seed(19)
+        weight = np.random.default_rng(19).standard_normal((4, 3)).astype(np.float32)
+        x = torch.randn(2, 3, dtype=torch.float32, requires_grad=True)
+        actual = FrozenGGUFLinearFn.apply(
+            x, weight.reshape(-1), None, "TEST_FP32", (4, 3),
+            fake_dequant, torch.float32,
+        )
+        expected = F.linear(x, torch.from_numpy(weight))
+        torch.testing.assert_close(actual, expected)
+        grad = torch.randn_like(actual)
+        actual_grad = torch.autograd.grad(actual, x, grad_outputs=grad)[0]
+        expected_grad = torch.autograd.grad(expected, x, grad_outputs=grad)[0]
+        torch.testing.assert_close(actual_grad, expected_grad)
 
     def test_frozen_linear_forward_and_input_gradient(self):
         torch.manual_seed(7)
