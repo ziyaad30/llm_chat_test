@@ -17,7 +17,7 @@ The first milestone is a custom quantized linear autograd operation:
 - Train LoRA A/B parameters in FP32.
 - Verify outputs and gradients against a full-precision reference.
 
-`trainer/linear.py` currently provides a generic autograd/LoRA wrapper with an injected dequantization callback. It does **not** decode GGUF Q4_K_M blocks yet. The real GGUF decoder and format-specific validation are the next implementation milestone.
+`trainer/linear.py` currently provides a generic autograd/LoRA wrapper with an injected dequantization callback. `trainer/gguf.py` now opens GGUF files through the same `GGUFReader` path used by the existing inference repository, keeps selected tensor data as mmap-backed NumPy views, and dequantizes only the active tensor through `gguf.quants.dequantize`. Q4_K_M is a model-level mixed quantization: each selected tensor carries its own GGUF quantization type. End-to-end real-model gradient validation remains outstanding.
 
 ## Target environment
 
