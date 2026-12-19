@@ -218,8 +218,8 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--gradient-accumulation", type=int, default=1,
                         help="Number of sequential single-image microsteps per optimizer update.")
-    parser.add_argument("--blocks", nargs="+", type=int, default=[0],
-                        help="Video block IDs to train; default [0] for the first dataset integration run.")
+    parser.add_argument("--blocks", nargs="+", type=int, default=list(range(48)),
+                        help="Video block IDs to train; defaults to all 48 Sulphur 2 video transformer blocks.")
     parser.add_argument("--rank", type=int, default=2)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--trim-interval", type=int, default=7)
