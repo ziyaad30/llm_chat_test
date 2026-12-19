@@ -42,7 +42,7 @@ def sinusoidal_timestep(value: float, *, device: torch.device,
 
 def _linear(reader_tensors, prefix: str, layer: str, x: torch.Tensor,
             device: torch.device, dtype: torch.dtype) -> torch.Tensor:
-    base = f"{prefix}.emb.timestep_embedder.{layer}"
+    base = f"{prefix}.linear" if layer == "linear" else f"{prefix}.emb.timestep_embedder.{layer}"
     weight_name, bias_name = base + ".weight", base + ".bias"
     if weight_name not in reader_tensors or bias_name not in reader_tensors:
         raise RuntimeError("missing_adaln_tensor:" + weight_name)
