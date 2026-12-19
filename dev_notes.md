@@ -515,3 +515,14 @@ Updated `beta_train_gui.py`:
 - Track the subprocess object in the reader thread directly and distinguish a user-requested stop from an unexpected failure.
 
 No preprocessing, cache, VAE, Gemma, or training logic was changed. Source-level checks confirmed the new error storage, readable missing-caption message, and failure dialog. Runtime validation in the user's Windows Tkinter environment remains pending; test by temporarily removing one image's matching caption file, run preprocessing, confirm the dialog names that exact caption path, then restore the file.
+
+
+## Flask trainer web interface — 2026-12-19
+
+Added `web_train_app.py` as the primary local interface while preserving `beta_train_gui.py` as a fallback. The browser workspace uses a compact two-column studio layout: training/preprocessing controls on the left and live status, metrics, current operation and a bounded activity log on the right. Advanced seed/resume controls are collapsed by default.
+
+The Flask layer supervises the existing `scripts/train_image_dataset.py` and `scripts/preprocess_image_dataset.py` as separate subprocesses. It does not import or change the training loop. The existing options and defaults are carried over, including the seven-block trim interval and resume being opt-in. Settings are saved atomically under the user's per-user config directory in `web_settings.json`, separately from the Tkinter settings.
+
+Error handling records structured JSON error payloads, preserves the failed state when the child exits nonzero, and creates a fallback error when a process exits unsuccessfully without a structured payload. The frontend presents a persistent, readable error banner and retains the bounded activity log. Werkzeug's routine access logger is set to ERROR, while Flask application exceptions remain logged. The server runs with debug and reloader disabled to avoid duplicate supervisor processes.
+
+Source implementation only. Flask installation, Windows browser rendering, deliberate missing-caption failure, and GPU training start/stop remain to be validated on the user's machine.
