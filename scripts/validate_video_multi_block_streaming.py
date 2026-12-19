@@ -108,18 +108,29 @@ def main():
     gradients = [p.grad for p in parameters]
     if not gradients or any(g is None or not torch.isfinite(g).all() for g in gradients):
         raise RuntimeError("missing_or_non_finite_streamed_lora_gradient")
-    if any(float(g.abs().max()) == 0.0 for g in gradients):
-        raise RuntimeError("streamed_lora_parameter_received_zero_gradient")
     input_gradients_finite = all(
         value.grad is not None and torch.isfinite(value.grad).all()
         for value in (video, context, modulation)
     )
     if not input_gradients_finite:
         raise RuntimeError("missing_or_non_finite_streamed_input_gradient")
-    if bank.reload_calls < 2 * len(args.blocks):
+    if bank.reload_calls < 4 * len(args.blocks):
         raise RuntimeError("checkpoint_reconstruction_not_observed")
 
     before = [p.detach().clone() for p in parameters]
+    optimizer.step()
+
+    # Zero-initialized LoRA B means A gradients become nonzero after B's first update.
+    optimizer.zero_grad(set_to_none=True)
+    bank.zero_grad(set_to_none=True)
+    video.grad = context.grad = modulation.grad = None
+    second_output = bank(video, context, modulation, bounds)
+    second_loss = second_output.float().square().mean()
+    second_loss.backward()
+    second_gradients = [p.grad for p in parameters]
+    if any(g is None or not torch.isfinite(g).all() or float(g.abs().max()) == 0.0
+           for g in second_gradients):
+        raise RuntimeError("second_step_lora_gradient_missing_non_finite_or_zero")
     optimizer.step()
     changed = sum(not torch.equal(old, p.detach()) for old, p in zip(before, parameters))
     if changed != len(parameters):
@@ -138,13 +149,14 @@ def main():
         "persistent_lora_master_device": "cpu",
         "trainable_parameters": sum(p.numel() for p in parameters),
         "reload_calls_forward_and_backward": bank.reload_calls,
-        "minimum_expected_reload_calls": 2 * len(args.blocks),
+        "minimum_expected_reload_calls": 4 * len(args.blocks),
         "forward_seconds": round(forward_seconds, 4),
         "backward_seconds": round(backward_seconds, 4),
         "elapsed_seconds": round(time.perf_counter() - started, 4),
         "loss": float(loss.detach()),
+        "second_step_loss": float(second_loss.detach()),
         "input_gradients_finite": input_gradients_finite,
-        "all_lora_gradients_finite_and_nonzero": True,
+        "second_step_all_lora_gradients_finite_and_nonzero": True,
         "optimizer_updated_parameters": changed,
         "optimizer_parameter_count": len(parameters),
         "peak_vram_allocated_bytes": int(torch.cuda.max_memory_allocated(device))
@@ -153,7 +165,7 @@ def main():
         "scope": "multi_block_checkpoint_reload_prototype; tested_blocks_only; full_48_block_and_realistic_sequence_benchmark_pending",
     }
     print(json.dumps(result, separators=(",", ":")))
-    del bank, optimizer, parameters, output, loss, video, context, modulation, bounds
+    del bank, optimizer, parameters, output, second_output, loss, second_loss, video, context, modulation, bounds
     gc.collect()
 
 
