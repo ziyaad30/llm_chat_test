@@ -550,3 +550,21 @@ User observation for a later UI fix: the live progress bar briefly drops to 0 an
 Likely UI event-handling issue: a trim event is being allowed to update/reset the training progress state despite not representing a new training step. Keep `working_set_trim` visible in the activity log, but handle it separately from progress updates. It must not overwrite the current progress percentage, completed/total counts, or active sample.
 
 Fix and validate later. Do not alter the trim operation, trim cadence, or training behavior to solve this display issue.
+
+
+## Training-state checkpoint retention — planned
+
+The user wants automatic cleanup because numbered PyTorch resume-state files are approximately 253 MB each and currently accumulate without an automatic retention limit. Add a configurable setting labelled **Keep last N training states**, with a default of **3**.
+
+Implementation requirements:
+- Apply retention to numbered `training_state_NNN.pt` resume checkpoints only.
+- After a new checkpoint has been written successfully and atomically, sort the matching training-state files by their numeric snapshot index and keep the newest N; delete only older files beyond the limit.
+- Do not delete the just-written checkpoint or any newest valid recovery checkpoint if saving fails.
+- Do not apply this policy to inference adapter `.safetensors` snapshots; those are separate deliverables and should remain available.
+- Expose the setting in the training UI and pass it to the trainer. Validate the default of 3, custom values, numeric ordering (not lexicographic ordering), and resume/save behaviour.
+
+This is a documentation/planning entry only; no checkpoint code or UI setting has been changed yet.
+
+
+## Backward-pass working-set trim progress display — follow-up
+The progress-bar reset occurs only during the backward pass when a `working_set_trim` event is emitted. When implementing the UI fix, keep the trim event in the activity log but prevent it from changing the live progress percentage, completed/total counts, or active sample. Do not change the actual working-set trim operation or its seven-block cadence.
