@@ -529,3 +529,10 @@ Source implementation only. Flask installation, Windows browser rendering, delib
 
 
 Preprocessing progress refinement: the preprocessor's cache-skip and sample-complete JSON events now include the selected dataset total as well. This lets the web UI calculate accurate sample progress even when the first records are already cached; it changes event metadata only, not cache decisions or preprocessing work.
+
+
+## Flask live loss chart — 2026-12-19
+
+Updated `web_train_app.py` on `trainer-dev` with a live loss-history panel. The new `/api/loss-history` endpoint reads the currently configured Loss CSV, tolerates missing/partially written or malformed rows, and returns the most recent 500 valid samples. The browser polls this endpoint alongside process status and draws per-image loss plus `rolling_loss_10` on a responsive high-DPI canvas. Existing CSV history is loaded when the page opens, so a prior run remains visible; the chart follows the selected CSV path after training settings are submitted. The chart uses the CSV's `micro_step` column for the horizontal axis because loss is recorded per image microstep, while optimizer steps can repeat across gradient-accumulation samples.
+
+No training loop, loss calculation, checkpoint, optimizer, LoRA rank, or memory behavior was changed. Source implementation is committed. Browser rendering and live refresh during a real Windows/CUDA training run have not been validated yet; confirm the chart appears and advances before relying on it for the next run.
