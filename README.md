@@ -88,7 +88,7 @@ Defaults use block 0, eight video query tokens, 1024 text-context tokens, rank 2
 python scripts/validate_video_text_cross_attention_block.py
 ```
 
-This runner is awaiting the user's GTX 1650 result. It is still only a video attention prefix, not a complete transformer block; audio attention, AV attention and FFN are not included.
+The user's GTX 1650 run passed with exact dense-reference parity (max absolute error 0.0), finite video/context gradients and nonzero updates to every q/k/v/output/gate LoRA A/B factor. Peak RSS was 1,292,726,272 bytes and peak CUDA allocation was 196,457,984 bytes. It is still only a video attention prefix, not a complete transformer block; audio attention, AV attention and FFN are not included.
 
 ## Inference memory reference
 
@@ -108,3 +108,16 @@ The existing inference working-set trim default is every 7 completed transformer
 - Do not copy or port Xyntetik implementation code; use external projects as design references only.
 
 Read [TODO.md](TODO.md) and [dev_notes.md](dev_notes.md) before changing implementation.
+
+
+## Composed video self-attention + text cross-attention prefix
+
+`trainer/video_attention_block_prefix.py` now runs both video attention stages in reference order: self-attention AdaLN + split RoPE + gated residual, followed by text cross-attention query AdaLN + prompt K/V modulation + gated residual. Audio and FFN are intentionally excluded.
+
+Validate both stages together against a dense reference from the real GGUF:
+
+```bash
+python scripts/validate_video_attention_block_prefix.py
+```
+
+Defaults use block 0, a 2 × 2 × 2 latent grid (8 video tokens), 1024 text tokens, rank 2 and three optimizer steps. The runner checks dense-reference parity, video/context gradients, every self- and cross-attention LoRA factor, RAM/VRAM and timings. Hardware validation is pending; this is not a complete transformer block.
