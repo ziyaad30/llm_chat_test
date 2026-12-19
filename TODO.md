@@ -61,7 +61,7 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [ ] Integrate the checkpoint's actual AdaLN-single timestep embedder and verify sigma/timestep scaling against the Sulphur inference path.
 - [ ] Integrate the cached Gemma → embeddings connector → caption projection path and verify exact `[B,K,4096]` context parity.
 - [ ] Add gradient accumulation and dataset batching after the single-step path is hardware-validated.
-- [ ] Hardware-validate finite loss and repeatable LoRA updates through `scripts/validate_image_training_step.py`; initial runner uses synthetic zero timestep modulation.
+- [ ] Hardware-validate finite loss and repeatable LoRA updates through `scripts/validate_image_training_step.py`; runner uses a two-token synthetic latent to avoid degenerate one-token self-attention, with synthetic zero timestep modulation.
 - [ ] Save adapters in the format consumed by the existing inference runtime.
 - [ ] Verify a trained adapter using the independent inference implementation.
 
