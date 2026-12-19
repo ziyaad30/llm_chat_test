@@ -59,6 +59,7 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Define the initial single-image latent `[1,128,1,H/32,W/32]` and already-projected text-context `[1,K,4096]` input contracts. Full cached Gemma/connector contract remains pending.
 - [x] Compose the still-image flow-matching objective, real GGUF patchifier, streamed video LoRA blocks, frozen GGUF output head and optimizer update into a one-image training-step API. Hardware integration check is pending.
 - [ ] Integrate the checkpoint's actual AdaLN-single timestep embedder and verify sigma/timestep scaling against the Sulphur inference path.
+- [ ] Add trainer-style live loss reporting to the eventual training loop: display the current step and loss during training, with a rolling/averaged loss so progress is readable; persist loss history for later review. This is a CLI training-progress requirement, not a web UI.
 - [ ] Integrate the cached Gemma → embeddings connector → caption projection path and verify exact `[B,K,4096]` context parity.
 - [ ] Add gradient accumulation and dataset batching after the single-step path is hardware-validated.
 - [x] Hardware-validate finite loss and repeatable LoRA updates through `scripts/validate_image_training_step.py` on the GTX 1650: two optimizer steps, finite loss/gradients, and all 24/24 LoRA parameter tensors updated. The run used a two-token synthetic latent, synthetic text context and zero timestep modulation; real AdaLN and Gemma conditioning remain pending.
