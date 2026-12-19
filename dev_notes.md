@@ -5,8 +5,13 @@ Read this file and TODO.md before changing code.
 ## Project boundary
 This is an independent Python/CUDA training-engine project. The `lite_video` repository is a read-only architectural/reference comparison, not the trainer codebase. Do not add trainer implementation to that repository.
 
+## Desktop GUI scope
+A lightweight native Tkinter desktop front end (`beta_train_gui.py`) is an approved exception to the original CLI-only scope. It must launch `scripts/train_image_dataset.py` as a subprocess and must not duplicate training logic. Keep the interface local/native; do not add Flask, Gradio, a web server, browser UI, chat backend or image-upload application.
+
+The GUI consumes newline-delimited JSON progress events. Keep fine-grained LoRA-bank initialization, forward/backward block reload, sample, optimizer-update, checkpoint and RAM/VRAM events machine-readable. Do not make GUI progress look more granular than the trainer events actually support.
+
 ## No web application
-No Flask, Gradio, web server, browser UI, chat backend, conversation database or image-upload application. This repository is for the training engine, numerical tests, command-line experiments and supporting documentation only.
+No Flask, Gradio, web server, browser UI, chat backend, conversation database or image-upload application. This repository is for the training engine, numerical tests, command-line experiments, a native desktop front end and supporting documentation only.
 
 ## External references and provenance
 Xyntetik Runner and other projects may be studied to understand algorithms, quantization layouts and training design. Do not copy or port their source code. Derive required operations and implement them independently.
