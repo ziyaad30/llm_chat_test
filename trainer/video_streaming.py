@@ -1,0 +1,112 @@
+"""Streamed video-block LoRA bank and reverse-order checkpoint reload. Read TODO.md/dev_notes.md."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Iterable
+
+import torch
+from torch import nn
+from torch.utils.checkpoint import checkpoint
+
+from trainer.video_transformer_block import GGUFVideoTransformerBlock
+
+
+class StreamingVideoLoRABank:
+    """Persistent CPU FP32 LoRA masters with one transient GGUF block per execution.
+
+    The GGUF-backed block object is reconstructed for each checkpoint invocation.
+    Its mmap reader is retained by the projection autograd contexts until backward
+    has finished, while the block/module itself is released after each invocation.
+    """
+
+    def __init__(self, gguf_path: str | Path, block_ids: Iterable[int] = range(48),
+                 rank: int = 2, alpha: float = 2.0,
+                 compute_dtype: torch.dtype = torch.float16):
+        self.gguf_path = Path(gguf_path)
+        self.block_ids = tuple(int(v) for v in block_ids)
+        if not self.block_ids or len(set(self.block_ids)) != len(self.block_ids):
+            raise ValueError("block_ids_must_be_nonempty_and_unique")
+        if any(v < 0 or v >= 48 for v in self.block_ids):
+            raise ValueError("block_id_out_of_range")
+        self.rank, self.alpha = int(rank), float(alpha)
+        self.compute_dtype = compute_dtype
+        self._parameters: dict[int, dict[str, nn.Parameter]] = {}
+        self._initialize_cpu_master_bank()
+
+    def _new_block(self, block_id: int) -> GGUFVideoTransformerBlock:
+        return GGUFVideoTransformerBlock(
+            self.gguf_path, block=block_id, rank=self.rank,
+            alpha=self.alpha, compute_dtype=self.compute_dtype,
+        )
+
+    def _initialize_cpu_master_bank(self) -> None:
+        for block_id in self.block_ids:
+            block = self._new_block(block_id)
+            try:
+                self._parameters[block_id] = {
+                    name: nn.Parameter(value.detach().cpu().clone(), requires_grad=True)
+                    for name, value in block.named_parameters()
+                }
+            finally:
+                block.close()
+                del block
+
+    @staticmethod
+    def _inject(block: nn.Module, masters: dict[str, nn.Parameter]) -> None:
+        expected = dict(block.named_parameters())
+        if expected.keys() != masters.keys():
+            missing = sorted(expected.keys() - masters.keys())
+            extra = sorted(masters.keys() - expected.keys())
+            raise RuntimeError(f"lora_bank_layout_mismatch:missing={missing[:3]}:extra={extra[:3]}")
+        for name, parameter in masters.items():
+            parent_name, _, leaf = name.rpartition(".")
+            parent = block.get_submodule(parent_name) if parent_name else block
+            setattr(parent, leaf, parameter)
+
+    def parameters(self):
+        for block_id in self.block_ids:
+            yield from self._parameters[block_id].values()
+
+    def block_parameters(self, block_id: int):
+        return self._parameters[int(block_id)]
+
+    def forward_block(self, block_id: int, video_hidden: torch.Tensor,
+                      text_context: torch.Tensor, timestep_modulation: torch.Tensor,
+                      position_bounds: torch.Tensor) -> torch.Tensor:
+        block_id = int(block_id)
+        if block_id not in self._parameters:
+            raise KeyError(f"block_not_initialized:{block_id}")
+        masters = self._parameters[block_id]
+
+        def reload_and_run(x, context, modulation, bounds):
+            active = self._new_block(block_id)
+            try:
+                self._inject(active, masters)
+                return active(x, context, modulation, bounds)
+            finally:
+                # Projection autograd contexts retain the mmap reader until backward.
+                active.close()
+                del active
+
+        return checkpoint(
+            reload_and_run, video_hidden, text_context, timestep_modulation,
+            position_bounds, use_reentrant=False, preserve_rng_state=False,
+        )
+
+    def forward(self, video_hidden: torch.Tensor, text_context: torch.Tensor,
+                timestep_modulation: torch.Tensor, position_bounds: torch.Tensor,
+                block_ids: Iterable[int] | None = None) -> torch.Tensor:
+        order = self.block_ids if block_ids is None else tuple(int(v) for v in block_ids)
+        output = video_hidden
+        for block_id in order:
+            output = self.forward_block(
+                block_id, output, text_context, timestep_modulation, position_bounds
+            )
+        return output
+
+    def zero_grad(self, set_to_none: bool = True) -> None:
+        for parameter in self.parameters():
+            if set_to_none:
+                parameter.grad = None
+            elif parameter.grad is not None:
+                parameter.grad.zero_()
