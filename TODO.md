@@ -13,8 +13,8 @@ Read `dev_notes.md` before changing implementation.
 
 ## Phase 1 — prove real quantized linear backward
 - [x] Inspect GGUF tensor metadata and quantization block layouts using the existing inference reader/tests.\n- [x] Add mmap-backed GGUF tensor references and one-tensor-at-a-time dequantization.
-- [ ] Implement Q4_K_M constituent tensor decoding without full-model dequantization.
-- [ ] Validate tensor shapes, orientation, offsets, strides and block alignment.
+- [x] Reuse the upstream GGUF quantization decoder for one selected Q4_K_M-model tensor at a time; preserve each tensor's own GGML type.
+- [x] Validate selected tensor element count, PyTorch orientation and dequantized shape against the existing inference naming/layout contract.\n- [ ] Add exhaustive quantization-block alignment/stride checks for every GGML type used by the target checkpoint.
 - [ ] Implement real Q4_K_M forward and input-gradient operations.
 - [ ] Compare output and input gradients against FP32 reference calculations.
 - [ ] Add finite-difference checks for LoRA A/B gradients.
