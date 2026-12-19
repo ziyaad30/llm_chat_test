@@ -196,3 +196,17 @@ python scripts/validate_single_image_patchify.py
 ```
 
 The default synthetic latent isolates packing and the real patchifier. To validate an actual cached image-VAE tensor, pass `--latent PATH.pt --height H --width W` (dimensions must be multiples of 32). Neither mode tests the diffusion noise/velocity objective yet.
+
+
+## Still-image flow-matching objective
+
+The still-image objective now follows the LTX standard video-training flow-matching contract: mix clean image tokens and Gaussian noise linearly using a per-sample sigma, train the transformer to predict velocity `noise - clean`, map sigma to timestep with `round(sigma * 1000)`, and use full-image mean-squared error. There is no first-frame conditioning mask for an unconditioned still-image sample. Loss accumulates in FP32.
+
+Run the short objective algebra/gradient check:
+
+```cmd
+git pull
+python scripts/validate_image_flow_matching_objective.py
+```
+
+The runner uses synthetic tensors and does not yet validate the configured timestep-sampler distribution or integrate the objective with the streamed 48-block transformer.
