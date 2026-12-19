@@ -163,3 +163,8 @@ To isolate a smaller slice while debugging, pass `--blocks 0 1`. The default use
 ## Streamed progress display
 
 Block reload progress is measured independently for each pass. Forward and backward recomputation each display 0–100%; the separate `reload_calls_total` field tracks cumulative reconstruction work across both optimizer steps. The expected full 48-block test therefore shows four passes, rather than one counter reaching 400%.
+
+
+## Validated milestone: all-48-block streamed checkpoint training
+
+The user's GTX 1650 run of `python scripts/validate_video_multi_block_streaming.py` passed on the real Sulphur 2 distilled Q4_K_M GGUF with all 48 video blocks. Two forward/backward training steps completed with exactly 192 block reconstructions, finite input gradients, finite/nonzero second-step gradients and optimizer updates to all 1,152 LoRA Parameter tensors (11,016,192 trainable scalar parameters). FP32 LoRA masters remained on CPU. Peak CUDA allocation was 506,257,408 bytes (~483 MiB), final RSS was 2,122,784,768 bytes, and 30 working-set trims ran at the configured seven-block cadence. The test used only 8 video tokens (2 × 2 × 2 latent geometry); realistic sequence-length memory and runtime are still unvalidated. This validates the streamed video training mechanism, not yet the LTX diffusion objective or an end-to-end dataset-to-adapter training run.
