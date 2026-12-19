@@ -20,7 +20,7 @@ class FrozenGGUFLinearFn(torch.autograd.Function):
     """
 
     @staticmethod
-    def forward(ctx, x, qweight_cpu, bias_cpu, qtype, shape, dequant_fn, compute_dtype):
+    def forward(ctx, x, qweight_cpu, bias_cpu, qtype, shape, dequant_fn, compute_dtype, reader_owner):
         if x.ndim < 1:
             raise ValueError("Input must have at least one dimension.")
         out_features, in_features = map(int, shape)
@@ -33,6 +33,8 @@ class FrozenGGUFLinearFn(torch.autograd.Function):
         ctx.shape = (out_features, in_features)
         ctx.dequant_fn = dequant_fn
         ctx.compute_dtype = compute_dtype
+        # Keep the GGUF mmap owner alive through checkpoint recomputation/backward.
+        ctx.reader_owner = reader_owner
         ctx.input_dtype = x.dtype
         ctx.input_device = x.device
 
@@ -48,7 +50,7 @@ class FrozenGGUFLinearFn(torch.autograd.Function):
     @staticmethod
     def backward(ctx, grad_output):
         if not ctx.needs_input_grad[0]:
-            return None, None, None, None, None, None, None
+            return None, None, None, None, None, None, None, None
 
         w = ctx.dequant_fn(
             ctx.qweight_cpu, ctx.qtype, ctx.shape, ctx.input_device
@@ -59,7 +61,7 @@ class FrozenGGUFLinearFn(torch.autograd.Function):
             grad_output.to(torch.float32), w
         ).to(dtype=ctx.input_dtype)
         del w
-        return grad_x, None, None, None, None, None, None
+        return grad_x, None, None, None, None, None, None, None
 
 
 class GGUFLoraLinear(nn.Module):
@@ -102,7 +104,13 @@ class GGUFLoraLinear(nn.Module):
         base = FrozenGGUFLinearFn.apply(
             x, self.qweight_cpu, self.bias_cpu, self.qtype,
             self.shape, self.dequant_fn, self.compute_dtype,
+            getattr(self, "_gguf_reader", None),
         )
-        lora_input = x.to(dtype=torch.float32)
-        lora = self.lora_B(self.lora_A(lora_input))
+        # Keep FP32 master factors on CPU; differentiable transfers make their
+        # gradients accumulate on the persistent CPU Parameters.
+        device = x.device
+        lora_input = x.to(device=device, dtype=torch.float32)
+        a = self.lora_A.weight.to(device=device)
+        b = self.lora_B.weight.to(device=device)
+        lora = F.linear(F.linear(lora_input, a), b)
         return base + (lora * self.scale).to(dtype=base.dtype)
