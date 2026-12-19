@@ -290,3 +290,14 @@ python scripts/preprocess_image_dataset.py --dataset-root "C:\\Users\\User\\Desk
 ```
 
 After the one-record 768×768 check succeeds, run the same command without `--limit 1` to process every manifest record. The implementation is committed, but dataset-wide hardware execution is pending. Do not mark preprocessing hardware validation complete until the user supplies the final JSON summary.
+
+
+### Local flat captioned_feet source support — correction
+
+The user's actual local source folder `C:\\Users\\User\\PycharmProjects\\anotherVideo\\captioned_feet` is **not** the downloaded Modal volume and does not contain `dataset.json`, `images/` or `captions/`. It is a flat staging folder containing image files alongside matching same-stem `.txt` captions (for example, `feet_legs_001.jpg` and `feet_legs_001.txt`). The prior preprocessing implementation incorrectly required the Modal manifest layout even when pointed at this local folder.
+
+Corrected `scripts/preprocess_image_dataset.py` to support both source layouts:
+1. If `dataset.json` exists, use the canonical Modal manifest and resolve its `images/` paths; still require `images/` and `captions/`.
+2. If no manifest exists, scan root-level image files and require each image's same-stem `.txt` caption. Captions are read as UTF-8 with BOM support. No manifest is required or fabricated for this local flat source.
+
+The output JSON now reports `dataset_format` as `flat_image_caption_pairs` or `modal_manifest`. Hardware execution of this corrected local-folder path is pending.
