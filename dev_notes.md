@@ -346,12 +346,13 @@ This confirms the dataset cache preflight, two-sample iteration, sequential cach
 
 ## Inference-compatible SafeTensors adapter export — implementation — 2026-12-19
 
-Corrected the dataset trainer so it writes two distinct artifacts after every optimizer update: (1) `adapter.safetensors` containing only the video LoRA factors in the exact tensor-key layout used by the reusable inference loader `pipelines/runtime/lora.py` in `ziyaad30/lite_video`, and (2) `training_state.pt` containing AdamW state, training cursor, shuffled order and RNG states for resuming. The SafeTensors keys use the inference loader's `diffusion_model.transformer_blocks.<block>...` naming for `attn1`, `attn2` and `ff` projections, with `.alpha` entries. Export validates that every trainable A/B factor has a corresponding inference key and fails rather than dropping an unmapped tensor.
+The dataset trainer exports the trained video-only LoRA after every successful optimizer update in the exact tensor-key layout used by the reusable inference loader `pipelines/runtime/lora.py` in `ziyaad30/lite_video`. Each update creates a distinct numbered file, for example `adapter_001.safetensors`, `adapter_002.safetensors`, rather than replacing a single adapter. Keys use `diffusion_model.transformer_blocks.<block>...` naming for `attn1`, `attn2` and `ff` projections, with `.alpha` entries. Export validates that every trainable A/B factor maps to an inference key and fails rather than dropping an unmapped tensor.
 
-Defaults: `training_runs/checkpoints/adapter.safetensors` and `training_runs/checkpoints/training_state.pt`. The adapter is atomically replaced after each optimizer update. Hardware validation against the inference `LoRAStore` remains pending.
+The default filename prefix is `training_runs/checkpoints/adapter.safetensors`; the numbered files are written beside it. Snapshot numbering uses the optimizer-update count where available and advances past any existing filename to avoid overwriting previous snapshots, including when a fresh run reuses the same output directory. The separate resumable optimizer/RNG checkpoint remains `training_runs/checkpoints/training_state.pt`. Progress JSON reports the exact snapshot path and index; final JSON reports the latest adapter created by that process.
 
-Exporter mapping audit also includes the optional `attn2.to_gate_logits` LoRA when present; final JSON output formatting was corrected during source verification.
+The exporter mapping includes the optional `attn2.to_gate_logits` projection. The user's independent structural checker subsequently reported 576/576 matched transformer pairs, zero unmatched targets, zero shape mismatches and a successful numeric projection for the then-current rank-2 adapter. Full generation validation remains separate.
 
+Hardware validation of multiple sequential numbered snapshots remains pending.
 
 ## Automatic all-48-block training default — 2026-12-19
 
