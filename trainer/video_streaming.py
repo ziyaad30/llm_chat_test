@@ -110,6 +110,15 @@ class StreamingVideoLoRABank:
             )
         return output
 
+    def __call__(self, video_hidden: torch.Tensor, text_context: torch.Tensor,
+                 timestep_modulation: torch.Tensor, position_bounds: torch.Tensor,
+                 block_ids: Iterable[int] | None = None) -> torch.Tensor:
+        """Module-style entry point used by training loops."""
+        return self.forward(
+            video_hidden, text_context, timestep_modulation, position_bounds,
+            block_ids=block_ids,
+        )
+
     def zero_grad(self, set_to_none: bool = True) -> None:
         for parameter in self.parameters():
             if set_to_none:
