@@ -2,3 +2,4 @@
 numpy
 gguf
 psutil
+scalerack>=0.3.1
