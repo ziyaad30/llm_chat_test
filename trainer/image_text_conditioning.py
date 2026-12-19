@@ -55,7 +55,7 @@ def _clean_prompt(prompt: str) -> str:
         value = ftfy.fix_text(value)
     except ImportError:
         pass
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def _capture_gemma_features(
