@@ -3,6 +3,8 @@
 Read `dev_notes.md` before changing implementation.
 
 ## Phase 0 — repository conversion
+- [x] Add beta dark-mode desktop GUI (`beta_train_gui.py`) as a subprocess front end; keep the CLI trainer as the single training implementation.
+- [x] Expose fine-grained LoRA-bank initialization, forward/backward block reload, sample, optimizer-update, checkpoint and memory progress to the GUI.
 - [x] Create isolated `trainer-dev` branch.
 - [x] Remove the chat application, Flask backend and all browser UI assets.
 - [x] Remove Flask dependency.
