@@ -66,17 +66,10 @@ python scripts/validate_video_self_attention.py
 Defaults use block 0, four video tokens (1 frame × 2 × 2 latent grid), rank 2, three optimizer steps, and CUDA FP16 compute when available. The runner first compares the LoRA-wrapped zero-adapter output against a dense real-GGUF reference, then checks backward gradients and confirms optimizer updates. It reports per-step progress and RAM/VRAM measurements. Override with `--gguf PATH`, `--block N`, `--steps N`, or the geometry options. The user's GTX 1650 run passed: dense-reference max absolute error 0.0, all LoRA factors updated, peak RSS about 1.37 GB and peak CUDA allocation about 120.5 MB. This remains a video self-attention slice, not a complete transformer block.
 
 
-## Current next milestone: real audio self-attention
+## Audio training scope
 
-`trainer/audio_attention.py` implements the 2048-wide, 32-head Sulphur audio self-attention path using real GGUF q/k/v/output projections, optional per-head gate, Q/K RMS normalization, causal audio patchifier timing bounds, 1D split RoPE and SDPA. The LoRA factors remain FP32 over frozen mmap-backed GGUF weights.
+Audio is **not part of the LoRA training scope**. The trainer will optimize video-side LoRA parameters only. Audio remains part of the frozen model's inference/conditioning architecture where required, but no audio attention LoRA parameters, audio optimizer state, or audio training path should be added. The reference audio architecture notes are kept in `AUDIO_ARCHITECTURE_NOTES.md` for future reference only.
 
-Run the real-GGUF forward/backward/optimizer integration check:
-
-```bash
-python scripts/validate_audio_self_attention.py
-```
-
-Defaults use block 0, eight audio tokens, rank 2, three optimizer steps and CUDA FP16 when available. The runner compares against a dense reference assembled from the same GGUF tensors, checks input/LoRA gradients and verifies every LoRA factor updates. It emits per-step memory/timing progress and one final JSON result. This milestone is implemented but **not yet hardware-validated**.
 
 ## Non-negotiable design constraints
 
