@@ -55,6 +55,6 @@ This is an implementation milestone only. Do not mark its numerical parity, back
 
 The user supplied a successful GTX 1650 result for `scripts/validate_video_self_attention.py`: exact dense-reference parity (max absolute error 0.0), finite gradients and nonzero updates for q/k/v/output/gate LoRA A/B factors over three Adam steps. Peak RSS was 1,367,998,464 bytes and peak CUDA allocation was 120,548,352 bytes. This validates only the tested four-token video self-attention slice.
 
-## Audio self-attention implementation
+## Audio is inference-only for this trainer
 
-`trainer/audio_attention.py` and `scripts/validate_audio_self_attention.py` now provide the next real-GGUF milestone: 2048-wide audio self-attention, 32 heads × 64, q/k/v/output and optional gate LoRA, Q/K RMS normalization, causal audio patchifier timing bounds, 1D split RoPE, SDPA, dense-reference forward parity, backward checks and repeated optimizer updates. Implementation is pushed; target-GPU validation is pending. After the user's successful audio result, continue directly to video text cross-attention and the remaining paired AV block components.
+Do not implement or train audio LoRA parameters. The training target is video-side LoRA only. Keep audio transformer details as reference documentation in `AUDIO_ARCHITECTURE_NOTES.md`; audio weights stay frozen and any required audio processing exists only to preserve the model's conditioning/forward contract. Do not add audio optimizer state, audio-specific trainable modules, or audio training integration tests. Continue with the video training path and only include frozen audio operations when a paired-block dependency requires them.
