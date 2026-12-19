@@ -149,3 +149,13 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Keep format-version-1 `training_state.pt` checkpoints readable by the paired-snapshot trainer when the original dataset and training/model configuration match.
 - [x] Fix the paired snapshot index scan so it increments past occupied adapter/checkpoint numbers instead of retrying the same occupied filename.
 - [ ] Hardware-validate resuming the user's existing `training_state.pt`, then confirm the next adapter/checkpoint pair is written without overwriting existing files.
+
+
+## Initial 10-image top-view feet LoRA proof-of-concept — 2026-12-19
+
+- [x] Record the user's immediate experiment goal: use a small, controlled set of **10 top-view feet images** to check whether the still-image LoRA training pipeline learns the intended feet appearance at all. This is an initial proof-of-concept, not the final/expanded feet dataset and not a claim of finished LoRA quality.
+- [ ] Keep this experiment scoped to those 10 top-view images. Before interpreting a run, verify the trainer actually selected those exact 10 records; `train_image_dataset.py` defaults to `--limit 20`, so omitting `--limit` does not itself guarantee a ten-image selection if more than 10 records are present.
+- [ ] Evaluate the resulting adapter in generation against the base model. Judge whether the top-view feet characteristics are learned and remain natural; do not use training loss alone as proof that the LoRA works.
+- **User's current training command (preserve exactly; do not silently add or change options):**
+  `python scripts/train_image_dataset.py --dataset-root "C:\\Users\\User\\PycharmProjects\\anotherVideo\\captioned_feet" --epochs 5 --gradient-accumulation 2`
+- The command above uses the trainer defaults for all options not supplied. In particular, the script's default image limit is 20; verify the selected record count in the run output against the intended 10-image test set.
