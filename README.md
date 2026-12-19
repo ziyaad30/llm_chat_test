@@ -92,7 +92,7 @@ The user's GTX 1650 run passed with exact dense-reference parity (max absolute e
 
 ## Inference memory reference
 
-The existing inference working-set trim default is every 7 completed transformer blocks (7, 14, 21, 28, 35, 42 in a full 48-block pass). Tested overrides include 3 and 5. Details are in [INFERENCE_MEMORY_NOTES.md](INFERENCE_MEMORY_NOTES.md). This is documented for inference only and is not a per-block trainer cache-clearing instruction.
+The inference runtime trims its process working set every 7 completed transformer blocks (7, 14, 21, 28, 35, 42 in a full 48-block pass); tested overrides include 3 and 5. The streamed trainer now applies the same default cadence independently during bank initialization and each forward/backward pass. It runs garbage collection plus the Windows process working-set trim API (or best-effort libc heap trim elsewhere), and reports before/after RSS in `working_set_trim` progress events. Configure with `--trim-interval N`. This is process-RAM trimming, not CUDA cache clearing.
 
 ## Non-negotiable design constraints
 
