@@ -159,3 +159,7 @@ python scripts/validate_video_multi_block_streaming.py
 ```
 
 To isolate a smaller slice while debugging, pass `--blocks 0 1`. The default uses a deliberately tiny latent geometry to validate the complete 48-block reload schedule; realistic-sequence memory behavior remains a separate benchmark.
+
+## Streamed progress display
+
+Block reload progress is measured independently for each pass. Forward and backward recomputation each display 0–100%; the separate `reload_calls_total` field tracks cumulative reconstruction work across both optimizer steps. The expected full 48-block test therefore shows four passes, rather than one counter reaching 400%.
