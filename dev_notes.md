@@ -221,7 +221,7 @@ This closes the integrated real-AdaLN training-step hardware validation, but it 
 
 ## Real image latent exporter — implementation — 2026-12-19
 
-Added `scripts/export_image_latents.py` in the trainer repository. This is deliberately a bridge to the existing read-only `lite_video` checkout, not a copied or new VAE implementation. It reuses `engine.i2v_preprocess.preprocess_reference_image`, `VAE.standalone_video_vae.runtime.StandaloneVideoVAE`, and the existing `management.settings.VIDEO_VAE` checkpoint setting. The default inference checkout is `C:\\Users\\User\\PycharmProjects\\pythonProject`; override with `--inference-root` if that checkout lives elsewhere. The VAE checkpoint can be overridden with `--vae`.
+Added `scripts/export_image_latents.py` in the trainer repository. This is deliberately a bridge to the existing read-only `lite_video` checkout, not a copied or new VAE implementation. It reuses `engine.i2v_preprocess.preprocess_reference_image`, `VAE.standalone_video_vae.runtime.StandaloneVideoVAE`, and the existing `management.settings.VIDEO_VAE` checkpoint setting. The exporter locates the inference checkout automatically by walking the source image path ancestors and checking for `engine/i2v_preprocess.py` (so an image under `WAN_VIDEO\\frames\\...` resolves to the `WAN_VIDEO` checkout). It also checks the known `WAN_VIDEO` and `pythonProject` checkout locations. Use `--inference-root` only when automatic discovery cannot find the checkout. The VAE checkpoint remains sourced from `management.settings.VIDEO_VAE` and can be overridden with `--vae`.
 
 The exporter accepts one source image and target dimensions (default 256×256; both dimensions must be multiples of 32), applies the same Scalerack cover-resize/center-crop path as inference, encodes with the existing Video VAE, and writes a raw tensor `.pt` that the trainer's existing `torch.load(..., weights_only=True)` readers can load. It enforces CPU FP32, finite values, and exact `[1,128,1,H/32,W/32]` shape, verifies the saved file by loading it back, and writes a neighboring JSON metadata file. Default output is `cached_latents/<source-stem>.pt` in the trainer repository. No hardware execution has been claimed yet.
 
@@ -233,3 +233,12 @@ python scripts/validate_single_image_patchify.py --latent "cached_latents\\IMAGE
 ```
 
 Replace the image path and `IMAGE_STEM` with the actual source image filename. Keep width/height identical between export and validation. The first command creates the `.pt`; the second consumes that exact artifact. If the inference checkout is not at the documented default, add `--inference-root "FULL_PATH_TO_LITE_VIDEO_CHECKOUT"` to the exporter command. If the image is not intended to be 256×256, pass the same explicit `--width` and `--height` to both commands.
+
+
+## Image latent exporter checkout discovery fix — 2026-12-19
+
+The first hardware invocation failed before VAE loading with `ModuleNotFoundError: No module named 'engine'`. Root cause: the exporter had hardcoded `C:\Users\User\PycharmProjects\pythonProject` as the inference repository root, but that directory is not necessarily the `lite_video` checkout. The user's supplied image path is inside `C:\Users\User\PycharmProjects\WAN_VIDEO\frames\...`.
+
+Updated `scripts/export_image_latents.py` to locate the checkout by walking the source image's parent directories and checking for the exact required file `engine/i2v_preprocess.py`. It also checks the known `WAN_VIDEO` and `pythonProject` locations as fallbacks. The selected checkout is inserted at the front of `sys.path` to avoid importing a conflicting `engine` package. An explicit `--inference-root` still overrides discovery. The VAE checkpoint path remains the one imported from the existing inference `management.settings.VIDEO_VAE`.
+
+This is a code correction only; it has not yet been hardware-run. After pulling the updated `trainer-dev` branch, rerun the same exporter command the user already issued. Do not change the image path or add a speculative module path.
