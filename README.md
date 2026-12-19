@@ -145,3 +145,17 @@ python scripts/validate_video_block_checkpoint.py
 ```
 
 The real-GGUF test compares ordinary and checkpointed outputs, input gradients and all video LoRA gradients, and confirms that the block is recomputed during backward. This first milestone checkpoints one block while its module object remains resident. It does **not** yet implement block eviction/reconstruction or reverse-order streaming across all 48 blocks; memory savings at realistic video lengths still need GTX 1650 measurement.
+
+
+## Streamed multi-block checkpoint prototype
+
+The single-block checkpoint parity test passed on the GTX 1650. The next implementation milestone adds `trainer/video_streaming.py`: persistent FP32 LoRA master parameters and optimizer state remain on CPU, while each block object is reconstructed for its checkpointed forward and reconstructed again during backward. The GGUF mmap owner is retained by the projection autograd context until its backward work is complete. This avoids keeping all block module objects resident, while preserving gradients to the same persistent LoRA Parameters.
+
+Hardware validation of this selected-block streaming prototype is pending. Run:
+
+```cmd
+git pull
+python scripts/validate_video_multi_block_streaming.py
+```
+
+The default test exercises blocks 0 and 1, two optimizer steps, input/LoRA gradients, block reconstruction counts, and RAM/VRAM/timing. It does not yet establish full 48-block training feasibility or realistic-sequence activation savings.
