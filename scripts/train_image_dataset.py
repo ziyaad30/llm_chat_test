@@ -316,6 +316,14 @@ def main() -> None:
                 "rss_before_trim_bytes": before, "rss_after_trim_bytes": after,
                 "rss_released_bytes": max(0, before - after), **memory,
             }
+        elif stage in ("bank_initialization_started", "bank_initialization_complete"):
+            block_id, completed, total = values
+            payload = {
+                "event": "block_progress", "stage": stage, "block_id": block_id,
+                "completed": completed, "total": total,
+                "percent": round(100.0 * completed / max(1, total), 2),
+                **memory,
+            }
         else:
             payload = {"event": "block_progress", "stage": stage, **fields, **memory}
         print(json.dumps(payload, separators=(",", ":")), flush=True)
@@ -412,6 +420,14 @@ def main() -> None:
                 group_results = []
                 for index in group:
                     sample = records[index]
+                    print(json.dumps({
+                        "event": "block_progress", "stage": "training_sample_started",
+                        "epoch": epoch, "optimizer_step": optimizer_updates + 1,
+                        "micro_step": micro_steps + 1, "image": sample["image"],
+                        "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
+                        "vram_allocated_bytes": int(torch.cuda.memory_allocated(device)),
+                        "vram_reserved_bytes": int(torch.cuda.memory_reserved(device)),
+                    }, separators=(",", ":")), flush=True)
                     result = run_still_image_training_step(
                         gguf_path=gguf_path,
                         image_latent=sample["latent"],
