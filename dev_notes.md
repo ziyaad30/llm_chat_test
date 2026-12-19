@@ -81,4 +81,11 @@ The user supplied a successful run of the temporary audio self-attention diagnos
 
 `trainer/video_attention_block_prefix.py` now composes the block's video self-attention and text cross-attention in reference order. It includes self-attention AdaLN, split RoPE, gated residual, then post-self-attention RMSNorm, text-query AdaLN, static prompt K/V modulation, cross-attention and its gated residual. Only video attention projections have LoRA factors. Audio operations and FFN remain omitted.
 
-`scripts/validate_video_attention_block_prefix.py` builds a dense real-GGUF reference for both attention stages, checks output parity, finite gradients through video and text context, and updates across all self- and cross-attention LoRA factors. Hardware validation is pending. This remains an attention prefix, not a complete transformer block.
+`scripts/validate_video_attention_block_prefix.py` builds a dense real-GGUF reference for both attention stages, checks output parity, finite gradients through video and text context, and updates across all self- and cross-attention LoRA factors. The user supplied a successful GTX 1650 run: exact dense-reference parity (max absolute error 0.0), finite video/context gradients, and nonzero updates to every self- and cross-attention LoRA factor over three Adam steps. Peak RSS was 1,426,726,912 bytes and peak CUDA allocation was 200,033,280 bytes. The next video-only component is the FFN.
+
+
+## Video FFN implementation
+
+`trainer/video_feed_forward.py` implements the video FFN using the real GGUF projections `ff.net.0.proj` and `ff.net.2`, tanh-approximate GELU, frozen base weights and video-only LoRA. `trainer/video_transformer_block.py` composes the self-attention prefix, text cross-attention prefix and FFN in the reference order. The FFN uses the video block table/timestep slice 3:6 for RMSNorm AdaLN shift/scale and gated residual. Audio remains excluded from training.
+
+`scripts/validate_video_transformer_block.py` compares the complete video-side block against a dense real-GGUF reference and validates input gradients plus every attention and FFN LoRA factor over optimizer steps. Hardware validation is pending. This is the video stream of a paired block; audio and bidirectional AV attention are not trainable or included.
