@@ -21,7 +21,7 @@ class StreamingVideoLoRABank:
 
     def __init__(self, gguf_path: str | Path, block_ids: Iterable[int] = range(48),
                  rank: int = 2, alpha: float = 2.0,
-                 compute_dtype: torch.dtype = torch.float16):
+                 compute_dtype: torch.dtype = torch.float16, progress_callback=None):
         self.gguf_path = Path(gguf_path)
         self.block_ids = tuple(int(v) for v in block_ids)
         if not self.block_ids or len(set(self.block_ids)) != len(self.block_ids):
@@ -30,6 +30,7 @@ class StreamingVideoLoRABank:
             raise ValueError("block_id_out_of_range")
         self.rank, self.alpha = int(rank), float(alpha)
         self.compute_dtype = compute_dtype
+        self.progress_callback = progress_callback
         self._parameters: dict[int, dict[str, nn.Parameter]] = {}
         self._reload_calls = 0
         self._initialize_cpu_master_bank()
@@ -85,6 +86,8 @@ class StreamingVideoLoRABank:
 
         def reload_and_run(x, context, modulation, bounds):
             self._reload_calls += 1
+            if self.progress_callback is not None:
+                self.progress_callback(block_id, self._reload_calls)
             active = self._new_block(block_id)
             try:
                 self._inject(active, masters)
