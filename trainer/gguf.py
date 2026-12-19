@@ -10,19 +10,16 @@ from gguf.quants import dequantize
 
 
 class GGUFLinearSource:
-    """A lazy reference to one tensor in a memory-mapped GGUF file.
+    """A lazy reference to one GGUF linear weight and its optional bias."""
 
-    The reader owns the mmap. This object deliberately keeps only the raw
-    NumPy view and metadata; it never materializes a dense model tensor.
-    """
-
-    def __init__(self, reader: GGUFReader, tensor: Any):
+    def __init__(self, reader: GGUFReader, tensor: Any, bias_tensor: Any = None):
         self.reader = reader
         self.name = str(tensor.name)
         self.raw = tensor.data
         self.qtype = tensor.tensor_type
         self.shape = tuple(reversed([int(x) for x in tensor.shape]))
         self.n_elements = int(tensor.n_elements)
+        self.bias_tensor = bias_tensor
 
         expected = 1
         for dimension in self.shape:
@@ -31,6 +28,13 @@ class GGUFLinearSource:
             expected *= dimension
         if expected != self.n_elements:
             raise ValueError(f"GGUF element-count mismatch for {self.name}")
+        if bias_tensor is not None:
+            bias_count = int(bias_tensor.n_elements)
+            if bias_count != self.shape[0]:
+                raise ValueError(
+                    f"GGUF bias size mismatch for {self.name}: "
+                    f"got {bias_count}, expected {self.shape[0]}"
+                )
 
     @property
     def quantization(self) -> str:
@@ -41,16 +45,34 @@ class GGUFLinearSource:
             self.raw, self.qtype, self.shape, torch.device(device)
         )
 
+    def dequantize_bias(self, device: torch.device | str = "cpu"):
+        if self.bias_tensor is None:
+            return None
+        bias_shape = tuple(
+            reversed([int(x) for x in self.bias_tensor.shape])
+        )
+        bias = dequantize_gguf_array(
+            self.bias_tensor.data, self.bias_tensor.tensor_type,
+            bias_shape, torch.device(device),
+        ).reshape(-1)
+        if bias.numel() != self.shape[0]:
+            raise ValueError(
+                f"GGUF bias shape mismatch for {self.name}: "
+                f"got {bias.numel()}, expected {self.shape[0]}"
+            )
+        return bias
+
     def lora_layer(
         self, rank: int = 16, alpha: float = 16.0,
         compute_dtype: torch.dtype = torch.float16,
     ):
-        """Build a trainable LoRA wrapper without copying the GGUF tensor."""
+        """Build a trainable LoRA wrapper without copying the GGUF weight."""
         from trainer.linear import GGUFLoraLinear
 
         return GGUFLoraLinear(
             self.raw, self.qtype, self.shape, dequantize_gguf_array,
-            rank=rank, alpha=alpha, compute_dtype=compute_dtype,
+            rank=rank, alpha=alpha, bias_cpu=self.dequantize_bias("cpu"),
+            compute_dtype=compute_dtype,
         )
 
 
@@ -72,13 +94,16 @@ class GGUFLinearStore:
             tensor = self._tensors[name]
         except KeyError as exc:
             raise KeyError(f"GGUF tensor not found: {name}") from exc
-        source = GGUFLinearSource(self.reader, tensor)
-        if len(source.shape) != 2:
-            raise ValueError(f"{name} is not a matrix: {source.shape}")
-        return source
+        shape = tuple(reversed([int(x) for x in tensor.shape]))
+        if len(shape) != 2:
+            raise ValueError(f"{name} is not a matrix: {shape}")
+        bias_tensor = None
+        if name.endswith(".weight"):
+            bias_tensor = self._tensors.get(name[:-len(".weight")] + ".bias")
+        return GGUFLinearSource(self.reader, tensor, bias_tensor)
 
     def close(self) -> None:
-        # Drop tensor views before releasing the reader/mmap.
+        # Sources retain the reader, so outstanding mmap views remain valid.
         self._tensors.clear()
         self.reader = None
 
