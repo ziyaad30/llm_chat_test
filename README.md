@@ -51,7 +51,7 @@ Run the real-model validation from the existing `wan_312_triton32` environment:
 python scripts/validate_real_projection.py
 ```
 
-The runner prints concise JSON progress for GGUF loading, dequantization, forward parity, backward, finite-difference checks and RAM/VRAM measurements, followed by one JSON result. Use `--device cpu` to force CPU or `--gguf PATH` to override the checkpoint. Keep `unittest` for development; this is the primary manual integration command. Do not install a different PyTorch build through this repository's dependency file.
+The runner prints concise JSON progress for GGUF loading, dequantization, forward parity, backward, finite-difference checks, then five repeated Adam updates by default. It verifies both LoRA factors actually change and reports per-step timing plus RAM/VRAM peaks, followed by one JSON result. Adjust with --steps N (1–50). Use `--device cpu` to force CPU or `--gguf PATH` to override the checkpoint. Keep `unittest` for development; this is the primary manual integration command. Do not install a different PyTorch build through this repository's dependency file.
 
 ## Non-negotiable design constraints
 
