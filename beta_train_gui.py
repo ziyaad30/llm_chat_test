@@ -498,7 +498,8 @@ class TrainerGUI:
                 "Training is running",
                 "Stop training before preprocessing. Both operations use the GPU and model assets.",
             )
-            return        if not PREPROCESSOR.is_file():
+            return
+        if not PREPROCESSOR.is_file():
             messagebox.showerror("Preprocessor not found", f"Could not find:\n{PREPROCESSOR}")
             return
         try:
