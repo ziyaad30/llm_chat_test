@@ -17,7 +17,7 @@ The frozen base remains quantized and CPU/mmap-backed. Reuse the `gguf.GGUFReade
 LoRA A/B parameters and optimizer master state should initially use FP32. Start with ordinary CPU memory; do not pin the complete model. Benchmark transfer strategies before changing this.
 
 ## Numerical correctness
-Every custom backward operation needs comparison against a full-precision reference and finite-difference checks where applicable. A plausible loss curve is not a substitute for gradient validation.
+Every custom backward operation needs comparison against a full-precision reference and finite-difference checks where applicable. A plausible loss curve is not a substitute for gradient validation. GGUF linear sources must pair `.weight` with the matching `.bias` when present; real projection parity tests must include both.
 
 ## Streaming and memory
 The target model has 48 paired video/audio transformer blocks. Preserve streaming: do not load or dequantize the entire model. Use explicit checkpoint/recompute boundaries and reverse-order block reload during backward. Do not call torch.cuda.empty_cache() after every projection/block; measure and manage memory deliberately.
