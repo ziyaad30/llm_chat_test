@@ -161,6 +161,7 @@ def main() -> int:
          max_abs_error=max_abs, seconds=round(forward_seconds, 4), **memory(device))
     del actual, reference, reference_input
 
+    has_gate = model.has_gate
     parameters = list(model.lora_parameters())
     if not parameters:
         raise RuntimeError("no_lora_parameters_found")
@@ -222,7 +223,7 @@ def main() -> int:
         "tokens": tokens,
         "position_geometry": [args.frames, args.latent_height, args.latent_width],
         "projections": ["to_q", "to_k", "to_v", "to_out.0"],
-        "gated_attention": bool(model_has_gate) if (model_has_gate := False) else False,
+        "gated_attention": has_gate,
         "attention": "32_heads_x_128",
         "device": str(device),
         "compute_dtype": str(dtype),
