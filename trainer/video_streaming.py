@@ -67,6 +67,7 @@ class StreamingVideoLoRABank:
         self._parameters: dict[int, dict[str, nn.Parameter]] = {}
         self._reload_calls = 0
         self._initialize_cpu_master_bank()
+        self._completed_since_trim = 0
 
     @property
     def reload_calls(self) -> int:
@@ -164,10 +165,13 @@ class StreamingVideoLoRABank:
                 block_ids: Iterable[int] | None = None) -> torch.Tensor:
         order = self.block_ids if block_ids is None else tuple(int(v) for v in block_ids)
         output = video_hidden
+        self._completed_since_trim = 0
         for block_id in order:
             output = self.forward_block(
                 block_id, output, text_context, timestep_modulation, position_bounds
             )
+        # Forward is a distinct pass; backward checkpoint recomputation starts a fresh interval.
+        self._completed_since_trim = 0
         return output
 
     def __call__(self, video_hidden: torch.Tensor, text_context: torch.Tensor,
