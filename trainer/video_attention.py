@@ -138,8 +138,8 @@ class GGUFVideoSelfAttention(nn.Module):
         query = self.to_q(hidden)
         key = self.to_k(hidden)
         value = self.to_v(hidden)
-        query = F.rms_norm(query, (WIDTH,), weight=self.q_norm_weight, eps=1e-5)
-        key = F.rms_norm(key, (WIDTH,), weight=self.k_norm_weight, eps=1e-5)
+        query = F.rms_norm(query, (WIDTH,), weight=self.q_norm_weight.to(dtype=query.dtype), eps=1e-5)
+        key = F.rms_norm(key, (WIDTH,), weight=self.k_norm_weight.to(dtype=key.dtype), eps=1e-5)
         batch, tokens, _ = query.shape
         query = query.view(batch, tokens, HEADS, HEAD_DIM).transpose(1, 2)
         key = key.view(batch, tokens, HEADS, HEAD_DIM).transpose(1, 2)
