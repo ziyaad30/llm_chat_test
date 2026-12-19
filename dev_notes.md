@@ -366,3 +366,16 @@ Updated `scripts/train_image_dataset.py` so each successful optimizer update exp
 The separate resumable `training_state.pt` checkpoint remains unchanged and continues to be saved after every optimizer update. Progress JSON now reports the exact numbered adapter path and snapshot index; final JSON reports the latest adapter produced by that process. `--adapter` remains configurable and supplies the base filename/prefix. This implementation does not change a process that is already running; pull the branch before starting the next training run.
 
 Hardware validation of multiple sequential snapshots and independent loading of each snapshot remains pending.
+
+
+## Paired training snapshots and dataset-growth resume
+
+The still-image trainer now writes a matching numbered pair after every successful optimizer update:
+- `training_runs/adapters/adapter_NNN.safetensors`
+- `training_runs/checkpoints/training_state_NNN.pt`
+
+Both files share one collision-safe index. The adapter is inference-only; the PyTorch checkpoint contains the LoRA bank, AdamW state, epoch/cursor, shuffled order, counters, rolling losses, RNG states, training configuration and the dataset image list. Existing files are never overwritten. When resuming an older checkpoint while newer snapshots already exist, the next update uses the next unused paired index; the filename index is a snapshot sequence, while `optimizer_updates` remains the actual optimizer-step counter.
+
+To resume, pass the exact checkpoint file with `--checkpoint PATH --resume`. The saved dataset may be extended: every image recorded by the checkpoint must still exist in the current selected dataset, but new images may sort anywhere. If images were added, the old order and cursor are discarded, the current dataset is shuffled afresh at the saved epoch, and the restored LoRA/AdamW/counters/RNG continue. Removing an old image or changing the GGUF/training configuration remains a hard mismatch. Old format-version-1 checkpoints remain readable when their original configuration matches.
+
+Default output folders are `training_runs/adapters/` and `training_runs/checkpoints/`. This implementation has not yet been hardware-validated; do not claim paired snapshot/resume behavior as passed until the user supplies a real run result.
