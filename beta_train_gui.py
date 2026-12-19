@@ -247,10 +247,10 @@ class TrainerGUI:
             ("Learning rate", self.lr_var), ("Trim interval", self.trim_var),
             ("Seed", self.seed_var),
         ])
-        self.resume_var = tk.BooleanVar(value=Path(self.checkpoint_var.get()).is_file())
+        self.resume_var = tk.BooleanVar(value=False)
         resume_row = ttk.Frame(settings, style="Panel.TFrame")
         resume_row.pack(fill="x", pady=(10, 0))
-        ttk.Checkbutton(resume_row, text="Resume from exact checkpoint path",
+        ttk.Checkbutton(resume_row, text="Resume from exact checkpoint path (off by default)",
                         variable=self.resume_var).pack(side="left")
         ttk.Button(resume_row, text="Find latest", command=self._use_latest).pack(side="right")
 
