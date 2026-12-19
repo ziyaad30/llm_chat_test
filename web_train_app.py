@@ -78,7 +78,12 @@ def consume(proc,mode):
      for k in ("loss","rolling_loss_10","epoch","optimizer_step","micro_step","ram_rss_bytes","vram_allocated_bytes","vram_reserved_bytes"):
       if k in item: state["metrics"][k]=item[k]
      stage=item.get("stage","Working")
-     state["progress"]={"stage":stage,"completed":int(item.get("completed",0) or 0),"total":int(item.get("total",48) or 48),"percent":float(item.get("percent",0) or 0),"image":item.get("image")}
+     if stage in ("dataset_sample_started","dataset_sample_complete","dataset_sample_skipped_cache_current"):
+      total=int(item.get("total",state["progress"].get("total",0)) or 0)
+      done=int(item.get("sample",0) or 0)+(1 if stage!="dataset_sample_started" else 0)
+      state["progress"]={"stage":"Preprocessing · "+stage.replace("dataset_sample_","").replace("_"," "),"completed":done,"total":total,"percent":(100.0*done/max(1,total)),"image":item.get("image")}
+     else:
+      state["progress"]={"stage":stage,"completed":int(item.get("completed",0) or 0),"total":int(item.get("total",48) or 48),"percent":float(item.get("percent",0) or 0),"image":item.get("image")}
     if stage in ("training_progress","optimizer_update_complete","working_set_trim","bank_initialization_started","bank_initialization_complete"):
      log(stage.replace("_"," ")+((" · loss %.6f"%item["loss"]) if stage=="training_progress" and "loss" in item else ""))
    elif item.get("event"):
