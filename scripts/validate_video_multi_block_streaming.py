@@ -114,9 +114,6 @@ def main():
     )
     if not input_gradients_finite:
         raise RuntimeError("missing_or_non_finite_streamed_input_gradient")
-    if bank.reload_calls < 4 * len(args.blocks):
-        raise RuntimeError("checkpoint_reconstruction_not_observed")
-
     before = [p.detach().clone() for p in parameters]
     optimizer.step()
 
@@ -127,6 +124,9 @@ def main():
     second_output = bank(video, context, modulation, bounds)
     second_loss = second_output.float().square().mean()
     second_loss.backward()
+    if bank.reload_calls < 4 * len(args.blocks):
+        raise RuntimeError("checkpoint_reconstruction_not_observed")
+    emit("second_streamed_backward_complete", device, reload_calls=bank.reload_calls)
     second_gradients = [p.grad for p in parameters]
     if any(g is None or not torch.isfinite(g).all() or float(g.abs().max()) == 0.0
            for g in second_gradients):
