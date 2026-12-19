@@ -19,7 +19,8 @@ Read `dev_notes.md` before changing implementation.
 - [x] Compare real projection output against the FP32 dequantized `F.linear` reference, including its GGUF bias.
 - [x] Add finite-difference checks for LoRA A/B gradients in the real-GGUF projection runner.
 - [x] Add one concise manual integration command with stage progress and RAM/VRAM measurements.
-- [ ] Measure peak VRAM, system RAM and transfer/dequantization time over repeated steps.
+- [x] Add repeated real-GGUF LoRA optimizer steps with per-step loss/timing and RAM/VRAM reporting.
+- [ ] Measure and assess peak VRAM, system RAM and transfer/dequantization time over longer training runs.
 - [ ] Verify temporary projection weights are not retained between calls.
 
 ## Phase 2 — training memory strategy
