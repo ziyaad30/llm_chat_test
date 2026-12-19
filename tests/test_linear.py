@@ -1,9 +1,11 @@
 import unittest
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
 from trainer.linear import FrozenGGUFLinearFn, GGUFLoraLinear
+from trainer.gguf import dequantize_gguf_array
 
 
 def fake_dequant(qweight, qtype, shape, device):
@@ -12,6 +14,13 @@ def fake_dequant(qweight, qtype, shape, device):
 
 
 class FrozenLinearTests(unittest.TestCase):
+    def test_real_gguf_array_path_for_f32_tensor(self):
+        raw = np.arange(12, dtype=np.float32)
+        actual = dequantize_gguf_array(raw, type("QType", (), {"name": "F32"})(),
+                                       (3, 4), torch.device("cpu"))
+        self.assertEqual(tuple(actual.shape), (3, 4))
+        torch.testing.assert_close(actual, torch.from_numpy(raw.reshape(3, 4)))
+
     def test_frozen_linear_forward_and_input_gradient(self):
         torch.manual_seed(7)
         out_features, in_features = 5, 3
