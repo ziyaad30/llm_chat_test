@@ -81,7 +81,7 @@ The user supplied a successful run of the temporary audio self-attention diagnos
 
 `trainer/video_attention_block_prefix.py` now composes the block's video self-attention and text cross-attention in reference order. It includes self-attention AdaLN, split RoPE, gated residual, then post-self-attention RMSNorm, text-query AdaLN, static prompt K/V modulation, cross-attention and its gated residual. Only video attention projections have LoRA factors. Audio operations and FFN remain omitted.
 
-`scripts/validate_video_attention_block_prefix.py` builds a dense real-GGUF reference for both attention stages, checks output parity, finite gradients through video and text context, and updates across all self- and cross-attention LoRA factors. The user supplied a successful GTX 1650 run: exact dense-reference parity (max absolute error 0.0), finite video/context gradients, and nonzero updates to every self- and cross-attention LoRA factor over three Adam steps. Peak RSS was 1,426,726,912 bytes and peak CUDA allocation was 200,033,280 bytes. The next video-only component is the FFN.
+`scripts/validate_video_attention_block_prefix.py` builds a dense real-GGUF reference for both attention stages, checks output parity, finite gradients through video and text context, and updates across all self- and cross-attention LoRA factors. The user supplied a successful GTX 1650 run: exact dense-reference parity (max absolute error 0.0), finite video/context gradients, and nonzero updates to every self- and cross-attention LoRA factor over three Adam steps. Peak RSS was 1,426,726,912 bytes and peak CUDA allocation was 200,033,280 bytes. The user supplied a successful GTX 1650 run for the complete video-side block: exact dense-reference parity (0.0), finite video/context gradients and nonzero updates for all 24 LoRA A/B factors across self-attention, text cross-attention and FFN. Peak RSS was 1,581,182,976 bytes and peak CUDA allocation was 496,134,144 bytes. This validates one block only; multi-block memory scheduling remains unvalidated.
 
 
 ## Video FFN implementation
@@ -89,3 +89,12 @@ The user supplied a successful run of the temporary audio self-attention diagnos
 `trainer/video_feed_forward.py` implements the video FFN using the real GGUF projections `ff.net.0.proj` and `ff.net.2`, tanh-approximate GELU, frozen base weights and video-only LoRA. `trainer/video_transformer_block.py` composes the self-attention prefix, text cross-attention prefix and FFN in the reference order. The FFN uses the video block table/timestep slice 3:6 for RMSNorm AdaLN shift/scale and gated residual. Audio remains excluded from training.
 
 `scripts/validate_video_transformer_block.py` compares the complete video-side block against a dense real-GGUF reference and validates input gradients plus every attention and FFN LoRA factor over optimizer steps. Hardware validation is pending. This is the video stream of a paired block; audio and bidirectional AV attention are not trainable or included.
+
+
+## Complete video-side block hardware validation
+
+The user supplied a successful run of `scripts/validate_video_transformer_block.py` on the GTX 1650. It achieved exact dense-reference parity (max abs error 0.0), completed three optimizer steps and updated all 24 LoRA A/B factors across self-attention, text cross-attention and both FFN projections. Peak RSS: 1,581,182,976 bytes; peak CUDA allocation: 496,134,144 bytes. Audio remained excluded/frozen. This validates one complete video-side block, not the paired AV block or a multi-block training pass.
+
+## Activation checkpointing milestone
+
+`trainer/video_checkpoint.py` wraps a video block in PyTorch non-reentrant activation checkpointing. The wrapper recomputes block internals during backward while the existing GGUF linear autograd path continues to materialize one frozen projection at a time. `scripts/validate_video_block_checkpoint.py` compares ordinary and checkpointed forward outputs, input gradients and every LoRA parameter gradient on the real GGUF, and verifies that recomputation occurred. This is a single-block activation-recompute proof only. It does not yet evict/reconstruct block objects, schedule reverse-order loading across 48 blocks, or prove sequence-length memory savings. Those remain the next milestones.
