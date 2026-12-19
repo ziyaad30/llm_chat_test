@@ -439,3 +439,14 @@ Updated `beta_train_gui.py` on `trainer-dev`:
 - The user's observation that GUI-launched training appears to use more memory than the command-line run remains a follow-up investigation. Measure parent and child RSS separately before attributing the difference to Tkinter or the trainer.
 
 No training algorithm, cache, checkpoint, or LoRA behaviour was changed. GUI interaction has not yet been runtime-tested on the user's Windows machine; pull and verify the right-click menus there.
+
+
+## Tkinter preprocessing tab — implementation — 2026-12-19
+
+Added a second `Preprocessing` tab to `beta_train_gui.py` using `ttk.Notebook`. The existing Training tab retains its current controls and live training layout. The new tab launches the existing `scripts/preprocess_image_dataset.py` as a separate subprocess; preprocessing logic remains in the CLI script and is not duplicated in the GUI.
+
+The preprocessing tab exposes the source dataset folder, latent cache directory, conditioning cache directory, Video VAE, Gemma GGUF, connector projection, Sulphur GGUF, width, height, image limit, Gemma GPU-layer count and force-rebuild option. Defaults mirror the current preprocessor configuration: local `captioned_feet` source path, repository `cached_latents/` and `cached_conditioning/`, model paths from `inference/lite_video/management/settings.py`, 768×768, all images (limit 0), configured Gemma GPU layers, and force disabled.
+
+The tab has its own output log, stage/status display and stop control. To avoid competing GPU/model workloads, the GUI prevents starting preprocessing while training is active and prevents starting training while preprocessing is active. Existing cache files are preserved when a preprocessing process is stopped; completed samples remain cached.
+
+Implementation is committed, but GUI runtime validation on the user's Windows machine is still pending. Verify the displayed default source folder and model paths before starting a full preprocessing run.
