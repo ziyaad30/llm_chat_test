@@ -89,3 +89,7 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Process records sequentially and run VAE export and Gemma conditioning in separate child processes, so Windows releases native model memory before the next stage/sample. No training or live Gemma execution is part of the training step.
 - [x] Add resumable cache validation using image size/mtime, caption SHA-256, model asset path/size/mtime and target dimensions; `--force` rebuilds entries.
 - [ ] Run the dataset preprocessor on the user's local copy of Modal `h3-models/feet_dataset`; verify all records produce matching latent/context cache pairs and record memory/timing.
+
+
+- [x] Correct the preprocessing input contract: accept the local flat `captioned_feet` staging folder without requiring a not-yet-created `dataset.json`; pair each root-level image with its same-stem UTF-8/BOM-safe `.txt` caption. Retain support for the canonical Modal `dataset.json` + `images/` + `captions/` layout.
+- [ ] Hardware-run the corrected preprocessor against the user's actual `captioned_feet` folder; confirm it discovers the expected image/caption pairs and generates both cache artifacts.
