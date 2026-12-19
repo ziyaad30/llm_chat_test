@@ -195,3 +195,11 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Persist the Preprocessing tab's source dataset folder independently, without changing its existing default on first launch.
 - [x] Store settings locally in the Windows user's `%APPDATA%\\SulphurLoRATrainer\\gui_settings.json` (or the standard per-user config directory on non-Windows systems); do not use a web server, browser storage, or repository-relative settings.
 - [x] Save edits immediately through Tkinter variable traces and write atomically so an interrupted write does not leave a partially written settings file.
+
+
+## Forward-to-backward working-set trim — 2026-12-19
+- [x] Add an explicit process working-set trim after forward loss calculation and immediately before backward checkpoint recomputation.
+- [x] Keep the existing seven-block trim cadence independently within forward and backward passes.
+- [x] Emit the boundary trim through the existing machine-readable trim event and identify it as `forward_to_backward`.
+- [x] Label the boundary trim distinctly in the Tkinter event log.
+- [ ] Hardware-validate the boundary trim on the user's Windows machine; compare its RSS release and backward-pass duration with the previous run.
