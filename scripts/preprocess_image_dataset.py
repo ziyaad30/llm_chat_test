@@ -232,7 +232,7 @@ def main() -> None:
         ):
             skipped += 1
             emit("dataset_sample_skipped_cache_current", sample=index,
-                 image=sample["relative_image"], latent=str(latent_path),
+                 image=sample["relative_image"], total=len(records), latent=str(latent_path),
                  conditioning=str(context_path), skipped=skipped)
             continue
 
@@ -285,7 +285,7 @@ def main() -> None:
         )
         processed += 1
         emit("dataset_sample_complete", sample=index, image=sample["relative_image"],
-             latent=str(latent_path), conditioning=str(context_path),
+             latent=str(latent_path), conditioning=str(context_path), total=len(records),
              processed=processed, skipped=skipped)
 
     result = {
