@@ -41,6 +41,18 @@ class GGUFLinearSource:
             self.raw, self.qtype, self.shape, torch.device(device)
         )
 
+    def lora_layer(
+        self, rank: int = 16, alpha: float = 16.0,
+        compute_dtype: torch.dtype = torch.float16,
+    ):
+        """Build a trainable LoRA wrapper without copying the GGUF tensor."""
+        from trainer.linear import GGUFLoraLinear
+
+        return GGUFLoraLinear(
+            self.raw, self.qtype, self.shape, dequantize_gguf_array,
+            rank=rank, alpha=alpha, compute_dtype=compute_dtype,
+        )
+
 
 class GGUFLinearStore:
     """Owns a GGUFReader and exposes named 2-D linear weights lazily."""
