@@ -196,6 +196,35 @@ class StreamingVideoLoRABank:
             block_ids=block_ids,
         )
 
+    def state_dict(self) -> dict[str, dict[str, torch.Tensor]]:
+        """Return detached CPU copies of every persistent LoRA master tensor."""
+        return {
+            str(block_id): {
+                name: parameter.detach().cpu().clone()
+                for name, parameter in self._parameters[block_id].items()
+            }
+            for block_id in self.block_ids
+        }
+
+    def load_state_dict(self, state: dict[str, dict[str, torch.Tensor]]) -> None:
+        """Restore LoRA masters after validating the exact streamed-bank layout."""
+        expected_blocks = {str(block_id) for block_id in self.block_ids}
+        if set(state) != expected_blocks:
+            raise ValueError("checkpoint_lora_block_ids_mismatch")
+        with torch.no_grad():
+            for block_id in self.block_ids:
+                block_state = state[str(block_id)]
+                masters = self._parameters[block_id]
+                if set(block_state) != set(masters):
+                    raise ValueError(f"checkpoint_lora_parameter_names_mismatch:block={block_id}")
+                for name, parameter in masters.items():
+                    value = block_state[name]
+                    if not isinstance(value, torch.Tensor) or value.shape != parameter.shape:
+                        raise ValueError(f"checkpoint_lora_parameter_shape_mismatch:block={block_id}:name={name}")
+                    if value.dtype != parameter.dtype:
+                        raise ValueError(f"checkpoint_lora_parameter_dtype_mismatch:block={block_id}:name={name}")
+                    parameter.copy_(value.to(device="cpu"))
+
     def zero_grad(self, set_to_none: bool = True) -> None:
         for parameter in self.parameters():
             if set_to_none:
