@@ -38,7 +38,8 @@ Current implementation: real-GGUF video self-attention has passed the user's GTX
 - [x] Validate real video self-attention forward parity, backward gradients and optimizer updates on the user's GTX 1650.
 - [x] Implement GGUF-backed video text cross-attention with video Q, text K/V, Q/K RMS normalization, optional per-head gate and SDPA.
 - [x] Validate video text cross-attention forward parity, video/context gradients and LoRA updates on the user's GTX 1650.
-- [x] Implement query AdaLN, prompt K/V modulation and gated residual around video text cross-attention in a video-only block-prefix module.\n- [ ] Validate the integrated video text cross-attention block prefix on the user's GTX 1650.
+- [x] Implement query AdaLN, prompt K/V modulation and gated residual around video text cross-attention in a video-only block-prefix module.
+- [ ] Validate the integrated video text cross-attention block prefix on the user's GTX 1650.
 - [ ] Implement normalization, RoPE, AdaLN, gates, residuals and FFN backward.
 - [ ] Verify one complete paired video/audio block against a reference.
 
@@ -50,7 +51,10 @@ Current implementation: real-GGUF video self-attention has passed the user's GTX
 - [ ] Save adapters in the format consumed by the existing inference runtime.
 - [ ] Verify a trained adapter using the independent inference implementation.
 
-## Inference memory reference\n- [x] Record the established 7-block working-set trim interval and tested overrides in `INFERENCE_MEMORY_NOTES.md`.\n\n## Hardware constraints
+## Inference memory reference
+- [x] Record the established 7-block working-set trim interval and tested overrides in `INFERENCE_MEMORY_NOTES.md`.
+
+## Hardware constraints
 - [ ] GTX 1650 4 GB VRAM; FP16 CUDA compute initially, FP32 LoRA master parameters.
 - [ ] 16 GB system RAM; ordinary CPU memory by default, no full-model pinning.
 - [ ] Never claim the complete trainer fits or is performant until measured.
