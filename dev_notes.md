@@ -336,3 +336,10 @@ python scripts/train_image_dataset.py --dataset-root "C:\\Users\\User\\PycharmPr
 ```
 
 This validates two real cached image/context pairs, a two-microstep accumulated gradient update through real Sulphur block 0, and live loss/history reporting. It is not yet a full 48-block or full 20-image training run. Hardware validation remains pending.
+## Two-image accumulated dataset training — hardware pass — 2026-12-19
+
+The user ran `scripts/train_image_dataset.py` successfully against the local flat `captioned_feet` folder with 2 selected cached samples, one epoch, `gradient_accumulation=2`, and video block `[0]`. The result reported 2 microsteps and exactly one optimizer update, confirming that the two single-image losses were accumulated before stepping. The run trained 229,504 LoRA parameters and wrote `training_runs/loss_history.csv`. Peak CUDA allocation was 696,117,760 bytes, reserved VRAM 899,678,208 bytes, process RSS 1,413,160,960 bytes, and elapsed time 24.33 seconds. No working-set trim was expected with one block selected.
+
+This confirms the dataset cache preflight, two-sample iteration, sequential cached CPU FP32 latent/context loading, gradient accumulation, optimizer update and loss-history file path on the GTX 1650 at 768x768. It validates only block 0; it is not full-model training and does not establish 20-image or 48-block stability.
+
+**Next hardware integration test:** exercise the same two-image / one-optimizer-update case through all 48 streamed video blocks at 768x768. This combines realistic 576-token image geometry with the full streamed transformer path while keeping the number of images small.
