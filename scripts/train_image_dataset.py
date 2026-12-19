@@ -122,6 +122,7 @@ def export_lora_safetensors(path: Path, *, bank, rank: int, alpha: float) -> int
         ("attention_prefix.text_attention.attention.to_k", "attn2.to_k"),
         ("attention_prefix.text_attention.attention.to_v", "attn2.to_v"),
         ("attention_prefix.text_attention.attention.to_out", "attn2.to_out.0"),
+        ("attention_prefix.text_attention.attention.to_gate", "attn2.to_gate_logits"),
         ("feed_forward.proj_in", "ff.net.0.proj"),
         ("feed_forward.proj_out", "ff.net.2"),
     )
@@ -424,7 +425,8 @@ def main() -> None:
         "micro_steps": micro_steps, "optimizer_updates": optimizer_updates,
         "gradient_accumulation": args.gradient_accumulation,
         "blocks": args.blocks, "trainable_parameters": sum(p.numel() for p in bank.parameters()),
-        "loss_log": str(args.loss_log.resolve()),\n        "checkpoint": str(args.checkpoint.resolve()),
+        "loss_log": str(args.loss_log.resolve()),
+        "checkpoint": str(args.checkpoint.resolve()),
         "adapter": str(args.adapter.resolve()),
         "working_set_trim_interval": args.trim_interval,
         "working_set_trim_events": bank.trim_events,
