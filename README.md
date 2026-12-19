@@ -210,3 +210,17 @@ python scripts/validate_image_flow_matching_objective.py
 ```
 
 The runner uses synthetic tensors and does not yet validate the configured timestep-sampler distribution or integrate the objective with the streamed 48-block transformer.
+
+
+## Still-image timestep sampling
+
+The image objective now has the LTX-2 trainer's default `shifted_logit_normal` sigma sampler, plus its `uniform` alternative. The shifted sampler uses `std=1.0`, `eps=0.001`, `uniform_prob=0.1`, and the official linear sequence-length shift (0.95 at 1024 tokens, 2.05 at 4096). The actual image token count is used as the sequence length, including below 1024 tokens. Parameters and mode remain configurable through `create_timestep_sampler(mode, **params)`.
+
+Validate the sampler on CUDA or CPU:
+
+```cmd
+git pull
+python scripts/validate_image_timestep_sampler.py
+```
+
+This checks distribution bounds and sequence-length handling; it does not yet integrate the sampler with a complete transformer training step.
