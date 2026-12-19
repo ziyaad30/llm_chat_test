@@ -58,7 +58,9 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Implement the official LTX `shifted_logit_normal` and `uniform` timestep samplers, including sequence-length-dependent shift and default parameters; add a CUDA/CPU distribution-range runner. The current LTX-2 trainer config defaults to `shifted_logit_normal`.
 - [x] Define the initial single-image latent `[1,128,1,H/32,W/32]` and already-projected text-context `[1,K,4096]` input contracts. Full cached Gemma/connector contract remains pending.
 - [x] Compose the still-image flow-matching objective, real GGUF patchifier, streamed video LoRA blocks, frozen GGUF output head and optimizer update into a one-image training-step API. Hardware integration check is pending.
-- [ ] Integrate the checkpoint's actual AdaLN-single timestep embedder and verify sigma/timestep scaling against the Sulphur inference path.
+- [x] Implement the frozen real-GGUF video `adaln_single` timestep embedder and distinct output timestep-embedding path in `trainer/adaln_timestep.py`.
+- [ ] Hardware-validate `scripts/validate_real_adaln_timestep.py` on the GTX 1650, including parity against the independent inference-formula reference and finite `[1,1,9,4096]` / `[1,1,4096]` outputs.
+- [ ] Wire validated real AdaLN outputs into `run_still_image_training_step` and re-run the real-GGUF optimizer integration test.
 - [ ] Add trainer-style live loss reporting to the eventual training loop: display the current step and loss during training, with a rolling/averaged loss so progress is readable; persist loss history for later review. This is a CLI training-progress requirement, not a web UI.
 - [ ] Integrate the cached Gemma → embeddings connector → caption projection path and verify exact `[B,K,4096]` context parity.
 - [ ] Add gradient accumulation and dataset batching after the single-step path is hardware-validated.
