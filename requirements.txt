@@ -6,3 +6,4 @@ scalerack>=0.3.1
 einops
 safetensors
 Pillow
+Flask>=3.0
