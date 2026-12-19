@@ -1,3 +1,4 @@
+"""Video attention training primitives. Read TODO.md and dev_notes.md before edits."""
 from __future__ import annotations
 
 import math
