@@ -112,7 +112,7 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 
 ## SafeTensors adapter export — implementation
 
-- [x] Export the trained video-only LoRA after every optimizer update as `adapter.safetensors`, using the exact key names consumed by `pipelines/runtime/lora.py` in `ziyaad30/lite_video`: `diffusion_model.transformer_blocks.<block>.<attn1|attn2|ff>...lora_A/B.weight` plus `.alpha` tensors.
+- [x] Export the trained video-only LoRA after every optimizer update as a distinct numbered snapshot (`adapter_001.safetensors`, `adapter_002.safetensors`, etc.), using the exact key names consumed by `pipelines/runtime/lora.py` in `ziyaad30/lite_video`: `diffusion_model.transformer_blocks.<block>.<attn1|attn2|ff>...lora_A/B.weight` plus `.alpha` tensors.
 - [x] Keep the separate atomic PyTorch `training_state.pt` for AdamW/RNG/resume state; do not use it as an inference adapter.
 - [x] Fail export if any trainable LoRA factor cannot be mapped, preventing a silently incomplete adapter.
 - [ ] Hardware-validate SafeTensors export and open it with the reusable inference `LoRAStore` to verify discovered targets and projection parity.
