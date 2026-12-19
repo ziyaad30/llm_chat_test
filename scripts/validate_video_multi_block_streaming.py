@@ -37,7 +37,8 @@ def emit(stage: str, device: torch.device, **fields):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gguf", type=Path, default=None)
-    parser.add_argument("--blocks", type=int, nargs="+", default=[0, 1])
+    parser.add_argument("--blocks", type=int, nargs="+", default=list(range(48)),
+                        help="block IDs; defaults to the complete 48-block video stack")
     parser.add_argument("--frames", type=int, default=2)
     parser.add_argument("--latent-height", type=int, default=2)
     parser.add_argument("--latent-width", type=int, default=2)
@@ -66,9 +67,13 @@ def main():
 
     started = time.perf_counter()
     emit("cpu_lora_bank_initialization_started", device, blocks=args.blocks)
+    def on_block_reload(block_id: int, reload_call: int) -> None:
+        emit("block_reload", device, block_id=block_id, reload_call=reload_call,
+             total_blocks=len(args.blocks))
+
     bank = StreamingVideoLoRABank(
         path, block_ids=args.blocks, rank=args.rank, alpha=float(args.rank),
-        compute_dtype=dtype,
+        compute_dtype=dtype, progress_callback=on_block_reload,
     )
     parameters = list(bank.parameters())
     optimizer = torch.optim.AdamW(parameters, lr=1e-4)
@@ -141,6 +146,7 @@ def main():
     result = {
         "status": "ok",
         "test": "real_sulphur_video_multi_block_streamed_checkpoint",
+        "all_48_blocks": len(args.blocks) == 48,
         "gguf_path": str(path),
         "blocks": args.blocks,
         "position_geometry": [args.frames, args.latent_height, args.latent_width],
@@ -164,7 +170,8 @@ def main():
         "peak_vram_allocated_bytes": int(torch.cuda.max_memory_allocated(device))
             if device.type == "cuda" else 0,
         "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
-        "scope": "multi_block_checkpoint_reload_prototype; tested_blocks_only; full_48_block_and_realistic_sequence_benchmark_pending",
+        "scope": ("full_48_block_video_stack" if len(args.blocks) == 48 else "selected_video_blocks")
+            + "; tiny_latent_geometry; realistic_sequence_benchmark_pending",
     }
     print(json.dumps(result, separators=(",", ":")))
     del bank, optimizer, parameters, second_output, second_loss, video, context, modulation, bounds
