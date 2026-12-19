@@ -119,12 +119,43 @@ class TrainerGUI:
         ttk.Label(frame, text=title, style="Section.TLabel").pack(anchor="w", pady=(0, 11))
         return frame
 
+    def _attach_edit_menu(self, widget, *, readonly=False):
+        menu = tk.Menu(widget, tearoff=0)
+        if not readonly:
+            menu.add_command(label="Cut", command=lambda: widget.event_generate("<<Cut>>"))
+        menu.add_command(label="Copy", command=lambda: widget.event_generate("<<Copy>>"))
+        if not readonly:
+            menu.add_command(label="Paste", command=lambda: widget.event_generate("<<Paste>>"))
+        menu.add_separator()
+
+        def select_all():
+            if isinstance(widget, tk.Text):
+                widget.tag_add("sel", "1.0", "end-1c")
+            else:
+                widget.selection_range(0, "end")
+                widget.icursor("end")
+            return "break"
+
+        menu.add_command(label="Select all", command=select_all)
+
+        def show_menu(event):
+            widget.focus_set()
+            try:
+                menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                menu.grab_release()
+
+        widget.bind("<Button-3>", show_menu)
+        widget.bind("<Control-a>", lambda _event: select_all())
+        widget.bind("<Control-A>", lambda _event: select_all())
+
     def _entry_row(self, parent, label, variable, browse=None):
         row = ttk.Frame(parent, style="Panel.TFrame")
         row.pack(fill="x", pady=4)
         ttk.Label(row, text=label, style="Muted.TLabel", width=17).pack(side="left")
         entry = ttk.Entry(row, textvariable=variable)
         entry.pack(side="left", fill="x", expand=True)
+        self._attach_edit_menu(entry)
         if browse:
             ttk.Button(row, text="Browse", command=browse).pack(side="left", padx=(7, 0))
         return entry
@@ -227,7 +258,7 @@ class TrainerGUI:
         metrics.grid(row=1, column=0, sticky="ew", pady=(0, 10))
         metric_row = ttk.Frame(metrics, style="Panel.TFrame")
         metric_row.pack(fill="x")
-        self.ram_label = self._metric_card(metric_row, "SYSTEM RAM", "—")
+        self.ram_label = self._metric_card(metric_row, "TRAINER PROCESS RSS", "—")
         self.vram_label = self._metric_card(metric_row, "GPU VRAM ALLOCATED", "—")
         self.reserved_label = self._metric_card(metric_row, "GPU VRAM RESERVED", "—")
 
@@ -250,6 +281,7 @@ class TrainerGUI:
         self.log_text = tk.Text(log_wrap, bg="#0D1015", fg="#C6CEDA",
                                 insertbackground=TEXT, relief="flat", wrap="none",
                                 font=MONO, height=12, padx=9, pady=8)
+        self._attach_edit_menu(self.log_text, readonly=True)
         ybar = ttk.Scrollbar(log_wrap, orient="vertical", command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=ybar.set, state="disabled")
         self.log_text.pack(side="left", fill="both", expand=True)
@@ -264,7 +296,9 @@ class TrainerGUI:
             cell.grid(row=r, column=c, sticky="ew", padx=(0 if c == 0 else 8, 0), pady=4)
             grid.columnconfigure(c, weight=1)
             ttk.Label(cell, text=label, style="Muted.TLabel").pack(anchor="w")
-            ttk.Entry(cell, textvariable=variable, width=16).pack(fill="x", pady=(3, 0))
+            entry = ttk.Entry(cell, textvariable=variable, width=16)
+            entry.pack(fill="x", pady=(3, 0))
+            self._attach_edit_menu(entry)
 
     def _metric_line(self, parent, label, value):
         row = ttk.Frame(parent, style="Panel.TFrame")
