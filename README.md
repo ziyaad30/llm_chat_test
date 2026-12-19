@@ -21,11 +21,11 @@ Put all your training images and their matching caption files in the same datase
 
 Supported image formats are JPG, JPEG, PNG and WEBP.
 
-Each caption file should describe the image it belongs to. Save captions as plain text in UTF-8. Keep the trigger word consistent throughout the collection. For this feet dataset, the trigger is `FootDetailX`.
+Each caption file should describe the image it belongs to. Save captions as plain text in UTF-8. Keep the trigger word consistent throughout the collection. In the examples below, `ExampleToken` is used as a placeholder trigger word. Replace it with your own trigger word.
 
 For example, the caption for a close-up photograph showing both soles from above, with the toes naturally relaxed, could be:
 
-> FootDetailX, close-up view of both soles from above, toes naturally relaxed, realistic skin texture.
+> ExampleToken, close-up view of both soles from above, toes naturally relaxed, realistic skin texture.
 
 Describe what is actually visible in each image. Include useful differences such as the camera view, foot position and toe position. Avoid copying one caption across images that show noticeably different views.
 
