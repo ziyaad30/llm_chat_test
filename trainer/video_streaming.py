@@ -47,12 +47,18 @@ class StreamingVideoLoRABank:
 
     def _initialize_cpu_master_bank(self) -> None:
         for block_id in self.block_ids:
+            if self.progress_callback is not None:
+                self.progress_callback("bank_initialization_started", block_id,
+                                       len(self._parameters) + 1, len(self.block_ids))
             block = self._new_block(block_id)
             try:
                 self._parameters[block_id] = {
                     name: nn.Parameter(value.detach().cpu().clone(), requires_grad=True)
                     for name, value in block.named_parameters()
                 }
+                if self.progress_callback is not None:
+                    self.progress_callback("bank_initialization_complete", block_id,
+                                           len(self._parameters), len(self.block_ids))
             finally:
                 block.close()
                 del block
@@ -87,7 +93,8 @@ class StreamingVideoLoRABank:
         def reload_and_run(x, context, modulation, bounds):
             self._reload_calls += 1
             if self.progress_callback is not None:
-                self.progress_callback(block_id, self._reload_calls)
+                self.progress_callback("block_reload", block_id, self._reload_calls,
+                                       len(self.block_ids))
             active = self._new_block(block_id)
             try:
                 self._inject(active, masters)
