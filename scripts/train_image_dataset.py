@@ -15,6 +15,7 @@ from pathlib import Path
 
 import psutil
 import torch
+from safetensors.torch import save_file
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -109,6 +110,53 @@ def load_cached_records(args, gguf_path: Path) -> list[dict]:
     return ready
 
 
+def export_lora_safetensors(path: Path, *, bank, rank: int, alpha: float) -> int:
+    """Export video-only LoRA factors in the exact reusable Sulphur runtime key format."""
+    mappings = (
+        ("attention_prefix.self_attention.to_q", "attn1.to_q"),
+        ("attention_prefix.self_attention.to_k", "attn1.to_k"),
+        ("attention_prefix.self_attention.to_v", "attn1.to_v"),
+        ("attention_prefix.self_attention.to_out", "attn1.to_out.0"),
+        ("attention_prefix.self_attention.to_gate", "attn1.to_gate_logits"),
+        ("attention_prefix.text_attention.attention.to_q", "attn2.to_q"),
+        ("attention_prefix.text_attention.attention.to_k", "attn2.to_k"),
+        ("attention_prefix.text_attention.attention.to_v", "attn2.to_v"),
+        ("attention_prefix.text_attention.attention.to_out", "attn2.to_out.0"),
+        ("feed_forward.proj_in", "ff.net.0.proj"),
+        ("feed_forward.proj_out", "ff.net.2"),
+    )
+    tensors: dict[str, torch.Tensor] = {}
+    bank_state = bank.state_dict()
+    for block_id, parameters in bank_state.items():
+        prefix = f"diffusion_model.transformer_blocks.{block_id}."
+        expected = {name for name in parameters if name.endswith(".lora_A.weight") or name.endswith(".lora_B.weight")}
+        mapped = set()
+        for source, target in mappings:
+            for factor in ("lora_A", "lora_B"):
+                source_key = f"{source}.{factor}.weight"
+                if source_key not in parameters:
+                    continue
+                mapped.add(source_key)
+                target_key = f"{prefix}{target}.{factor}.weight"
+                if target_key in tensors:
+                    raise RuntimeError(f"duplicate_adapter_tensor:{target_key}")
+                tensors[target_key] = parameters[source_key].detach().cpu().contiguous()
+                if factor == "lora_A":
+                    tensors[f"{prefix}{target}.alpha"] = torch.tensor(float(alpha), dtype=torch.float32)
+        if mapped != expected:
+            raise RuntimeError(f"unmapped_lora_parameters:block={block_id}:names={sorted(expected - mapped)[:5]}")
+    if not tensors:
+        raise RuntimeError("no_lora_tensors_exported")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    save_file(tensors, str(temporary), metadata={
+        "format": "pt", "library": "Sulphur2 still-image LoRA trainer",
+        "rank": str(int(rank)), "alpha": str(float(alpha)),
+        "target": "video_transformer_blocks",
+    })
+    os.replace(temporary, path)
+    return len(tensors)
+
 def save_training_checkpoint(path: Path, *, bank, optimizer, epoch: int,
                             next_group_index: int, order: list[int] | None,
                             optimizer_updates: int, micro_steps: int,
@@ -177,7 +225,9 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1234)
     parser.add_argument("--loss-log", type=Path, default=ROOT / "training_runs" / "loss_history.csv")
     parser.add_argument("--checkpoint", type=Path,
-                        default=ROOT / "training_runs" / "checkpoints" / "latest.pt")
+                        default=ROOT / "training_runs" / "checkpoints" / "training_state.pt")
+    parser.add_argument("--adapter", type=Path,
+                        default=ROOT / "training_runs" / "checkpoints" / "adapter.safetensors")
     parser.add_argument("--resume", action="store_true",
                         help="Resume from --checkpoint, restoring LoRA, AdamW and RNG state.")
     args = parser.parse_args()
@@ -344,6 +394,9 @@ def main() -> None:
                     next_epoch = epoch + 1
                     next_group_index = 0
                     next_order = None
+                adapter_tensor_count = export_lora_safetensors(
+                    args.adapter, bank=bank, rank=args.rank, alpha=float(args.rank),
+                )
                 save_training_checkpoint(
                     args.checkpoint, bank=bank, optimizer=optimizer,
                     epoch=next_epoch, next_group_index=next_group_index,
@@ -357,6 +410,8 @@ def main() -> None:
                     "micro_steps": len(group),
                     "mean_group_loss": sum(item.loss for item in group_results) / len(group_results),
                     "checkpoint": str(args.checkpoint.resolve()),
+                    "adapter": str(args.adapter.resolve()),
+                    "adapter_tensor_count": adapter_tensor_count,
                 }, separators=(",", ":")), flush=True)
             resume_group_index = 0
             resume_order = None
@@ -370,6 +425,7 @@ def main() -> None:
         "gradient_accumulation": args.gradient_accumulation,
         "blocks": args.blocks, "trainable_parameters": sum(p.numel() for p in bank.parameters()),
         "loss_log": str(args.loss_log.resolve()),\n        "checkpoint": str(args.checkpoint.resolve()),
+        "adapter": str(args.adapter.resolve()),
         "working_set_trim_interval": args.trim_interval,
         "working_set_trim_events": bank.trim_events,
         "peak_vram_allocated_bytes": int(torch.cuda.max_memory_allocated(device)),
