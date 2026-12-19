@@ -157,26 +157,41 @@ def export_lora_safetensors(path: Path, *, bank, rank: int, alpha: float) -> int
     })
     os.replace(temporary, path)
     return len(tensors)
+def snapshot_base_path(path: Path) -> Path:
+    """Normalize a numbered snapshot filename to its common filename prefix."""
+    import re
+    stem = re.sub(r"_\\d{3,}$", "", path.stem)
+    return path.with_name(stem + path.suffix)
 
-def next_adapter_snapshot_path(base_path: Path, optimizer_updates: int) -> Path:
-    """Return a unique numbered inference adapter path without overwriting earlier snapshots."""
-    base_path.parent.mkdir(parents=True, exist_ok=True)
-    index = max(1, int(optimizer_updates))
+
+def next_snapshot_pair_paths(adapter_base: Path, checkpoint_base: Path,
+                             start_index: int) -> tuple[Path, Path, int]:
+    """Choose one unused shared index for an adapter/checkpoint pair."""
+    adapter_base.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint_base.parent.mkdir(parents=True, exist_ok=True)
+    index = max(1, int(start_index))
     while True:
-        candidate = base_path.with_name(f"{base_path.stem}_{index:03d}{base_path.suffix}")
-        if not candidate.exists():
-            return candidate
-        index += 1
+        adapter_path = adapter_base.with_name(f"{adapter_base.stem}_{index:03d}{adapter_base.suffix}")
+        checkpoint_path = checkpoint_base.with_name(f"{checkpoint_base.stem}_{index:03d}{checkpoint_base.suffix}")
+        if not adapter_path.exists() and not checkpoint_path.exists():
+            return adapter_path, checkpoint_path, index
+
+
+def next_available_snapshot_index(adapter_base: Path, checkpoint_base: Path,
+                                  start_index: int) -> int:
+    return next_snapshot_pair_paths(adapter_base, checkpoint_base, start_index)[2]
+
 
 
 def save_training_checkpoint(path: Path, *, bank, optimizer, epoch: int,
                             next_group_index: int, order: list[int] | None,
                             optimizer_updates: int, micro_steps: int,
-                            rolling: deque, config: dict) -> None:
+                            rolling: deque, config: dict, dataset_images: list[str],
+                            snapshot_index: int) -> None:
     """Atomically persist a complete optimizer-boundary resume point."""
     path.parent.mkdir(parents=True, exist_ok=True)
     checkpoint = {
-        "format_version": 1,
+        "format_version": 2,
         "bank": bank.state_dict(),
         "optimizer": optimizer.state_dict(),
         "epoch": epoch,
@@ -184,11 +199,13 @@ def save_training_checkpoint(path: Path, *, bank, optimizer, epoch: int,
         "order": order,
         "optimizer_updates": optimizer_updates,
         "micro_steps": micro_steps,
+        "snapshot_index": snapshot_index,
         "rolling_losses": list(rolling),
         "python_rng_state": random.getstate(),
         "torch_rng_state": torch.get_rng_state(),
         "cuda_rng_states": torch.cuda.get_rng_state_all(),
         "config": config,
+        "dataset_images": list(dataset_images),
     }
     temporary = path.with_name(path.name + ".tmp")
     torch.save(checkpoint, temporary)
@@ -196,21 +213,34 @@ def save_training_checkpoint(path: Path, *, bank, optimizer, epoch: int,
 
 
 def load_training_checkpoint(path: Path, *, bank, optimizer, expected_config: dict,
-                             device: torch.device) -> dict:
-    """Restore model, optimizer, counters and RNG state from a trusted local checkpoint."""
+                             expected_images: list[str], device: torch.device) -> dict:
+    """Restore state; permit only append-only dataset growth."""
     if not path.is_file():
         raise FileNotFoundError(f"resume_checkpoint_not_found:{path}")
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    if checkpoint.get("format_version") != 1:
+    version = checkpoint.get("format_version")
+    if version not in (1, 2):
         raise ValueError("unsupported_training_checkpoint_format")
-    if checkpoint.get("config") != expected_config:
+    saved_config = checkpoint.get("config", {})
+    if version == 1:
+        saved_images = list(saved_config.get("images", []))
+        comparable_config = {key: value for key, value in saved_config.items() if key != "images"}
+    else:
+        saved_images = list(checkpoint.get("dataset_images", []))
+        comparable_config = saved_config
+    if comparable_config != expected_config:
         raise ValueError("resume_checkpoint_training_config_mismatch")
+    if len(expected_images) < len(saved_images) or expected_images[:len(saved_images)] != saved_images:
+        raise ValueError("resume_dataset_must_preserve_existing_images_and_only_append_new_images")
+    checkpoint["dataset_extended"] = len(expected_images) > len(saved_images)
+    checkpoint["snapshot_index"] = int(checkpoint.get("snapshot_index", checkpoint.get("optimizer_updates", 0)))
     bank.load_state_dict(checkpoint["bank"])
     optimizer.load_state_dict(checkpoint["optimizer"])
     random.setstate(checkpoint["python_rng_state"])
     torch.set_rng_state(checkpoint["torch_rng_state"])
     torch.cuda.set_rng_state_all(checkpoint["cuda_rng_states"])
     return checkpoint
+
 
 
 def main() -> None:
@@ -237,9 +267,11 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1234)
     parser.add_argument("--loss-log", type=Path, default=ROOT / "training_runs" / "loss_history.csv")
     parser.add_argument("--checkpoint", type=Path,
-                        default=ROOT / "training_runs" / "checkpoints" / "training_state.pt")
+                        default=ROOT / "training_runs" / "checkpoints" / "training_state_001.pt",
+                        help="Snapshot filename/prefix; with --resume, select the exact checkpoint file.")
     parser.add_argument("--adapter", type=Path,
-                        default=ROOT / "training_runs" / "checkpoints" / "adapter.safetensors")
+                        default=ROOT / "training_runs" / "adapters" / "adapter_001.safetensors",
+                        help="Adapter snapshot filename/prefix; paired checkpoint uses the same index.")
     parser.add_argument("--resume", action="store_true",
                         help="Resume from --checkpoint, restoring LoRA, AdamW and RNG state.")
     args = parser.parse_args()
@@ -303,9 +335,9 @@ def main() -> None:
     start_epoch = 1
     resume_order = None
     resume_group_index = 0
+    dataset_images = [record["image"] for record in records]
     checkpoint_config = {
         "dataset_root": str(args.dataset_root.resolve()),
-        "images": [record["image"] for record in records],
         "gguf": file_fingerprint(gguf_path),
         "blocks": list(args.blocks),
         "rank": args.rank,
@@ -316,22 +348,40 @@ def main() -> None:
         "trim_interval": args.trim_interval,
         "seed": args.seed,
     }
+    adapter_base = snapshot_base_path(args.adapter)
+    checkpoint_base = snapshot_base_path(args.checkpoint)
+    next_snapshot_index = next_available_snapshot_index(adapter_base, checkpoint_base, 1)
+    last_checkpoint_path = None
     if args.resume:
         saved = load_training_checkpoint(
             args.checkpoint, bank=bank, optimizer=optimizer,
-            expected_config=checkpoint_config, device=device,
+            expected_config=checkpoint_config, expected_images=dataset_images,
+            device=device,
         )
         start_epoch = int(saved["epoch"])
-        resume_group_index = int(saved["next_group_index"])
-        resume_order = saved["order"]
         optimizer_updates = int(saved["optimizer_updates"])
         micro_steps = int(saved["micro_steps"])
         rolling.extend(float(value) for value in saved["rolling_losses"])
+        if saved["dataset_extended"]:
+            # A saved order/cursor is invalid for a larger dataset; start a fresh shuffle.
+            resume_group_index = 0
+            resume_order = None
+        else:
+            resume_group_index = int(saved["next_group_index"])
+            resume_order = saved["order"]
+        next_snapshot_index = next_available_snapshot_index(
+            adapter_base, checkpoint_base,
+            max(next_snapshot_index, int(saved["snapshot_index"]) + 1),
+        )
+        last_checkpoint_path = args.checkpoint
         print(json.dumps({
             "event": "block_progress", "stage": "checkpoint_resumed",
             "checkpoint": str(args.checkpoint.resolve()), "epoch": start_epoch,
             "next_group_index": resume_group_index,
+            "dataset_extended": bool(saved["dataset_extended"]),
+            "dataset_records": len(dataset_images),
             "optimizer_step": optimizer_updates, "micro_step": micro_steps,
+            "next_snapshot_index": next_snapshot_index,
         }, separators=(",", ":")), flush=True)
 
     with args.loss_log.open("a", newline="", encoding="utf-8") as log_file:
@@ -406,26 +456,31 @@ def main() -> None:
                     next_epoch = epoch + 1
                     next_group_index = 0
                     next_order = None
-                adapter_path = next_adapter_snapshot_path(args.adapter, optimizer_updates)
+                adapter_path, checkpoint_path, snapshot_index = next_snapshot_pair_paths(
+                    adapter_base, checkpoint_base, next_snapshot_index,
+                )
                 adapter_tensor_count = export_lora_safetensors(
                     adapter_path, bank=bank, rank=args.rank, alpha=float(args.rank),
                 )
                 last_adapter_path = adapter_path
                 save_training_checkpoint(
-                    args.checkpoint, bank=bank, optimizer=optimizer,
+                    checkpoint_path, bank=bank, optimizer=optimizer,
                     epoch=next_epoch, next_group_index=next_group_index,
                     order=next_order, optimizer_updates=optimizer_updates,
                     micro_steps=micro_steps, rolling=rolling,
-                    config=checkpoint_config,
+                    config=checkpoint_config, dataset_images=dataset_images,
+                    snapshot_index=snapshot_index,
                 )
+                next_snapshot_index = snapshot_index + 1
+                last_checkpoint_path = checkpoint_path
                 print(json.dumps({
                     "event": "block_progress", "stage": "optimizer_update_complete", "epoch": epoch,
                     "optimizer_step": optimizer_updates,
                     "micro_steps": len(group),
                     "mean_group_loss": sum(item.loss for item in group_results) / len(group_results),
-                    "checkpoint": str(args.checkpoint.resolve()),
+                    "checkpoint": str(checkpoint_path.resolve()),
                     "adapter": str(adapter_path.resolve()),
-                    "adapter_snapshot_index": int(adapter_path.stem.rsplit("_", 1)[1]),
+                    "snapshot_index": snapshot_index,
                     "adapter_tensor_count": adapter_tensor_count,
                 }, separators=(",", ":")), flush=True)
             resume_group_index = 0
@@ -440,8 +495,9 @@ def main() -> None:
         "gradient_accumulation": args.gradient_accumulation,
         "blocks": args.blocks, "trainable_parameters": sum(p.numel() for p in bank.parameters()),
         "loss_log": str(args.loss_log.resolve()),
-        "checkpoint": str(args.checkpoint.resolve()),
-        "adapter_prefix": str(args.adapter.resolve()),
+        "checkpoint_prefix": str(checkpoint_base.resolve()),
+        "latest_checkpoint": str(last_checkpoint_path.resolve()) if last_checkpoint_path else None,
+        "adapter_prefix": str(adapter_base.resolve()),
         "latest_adapter": str(last_adapter_path.resolve()) if last_adapter_path else None,
         "working_set_trim_interval": args.trim_interval,
         "working_set_trim_events": bank.trim_events,
