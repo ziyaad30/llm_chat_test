@@ -176,9 +176,17 @@ Run `python scripts/validate_image_timestep_sampler.py` to check finite [0,1] ou
 ## Still-image training runner: non-degenerate smoke geometry
 
 The first GTX 1650 run of `scripts/validate_image_training_step.py` reached forward/backward twice but failed its strict update assertion at 21/24 LoRA tensors. The runner's default synthetic latent was `[1,128,1,1,1]` (one video token). For one-token self-attention, the softmax is identically one, so query/key projections have no meaningful attention gradient. The runner now defaults to `[1,128,1,1,2]` (two spatial tokens) so self-attention has a non-degenerate distribution. This is a test-geometry correction, not a relaxation of the all-LoRA-update assertion. Hardware validation remains pending until the user runs the updated script.
-## Next milestone: real AdaLN timestep conditioning
+## Real AdaLN timestep conditioning — implementation and next run
 
-The latest successful still-image training-step hardware run proves the real-GGUF patchifier, one video block, output head, flow-matching loss and LoRA optimizer update only. Its text context is synthetic and its timestep modulation/output embedding are synthetic zeros. The next implementation milestone is therefore the checkpoint's actual video `adaln_single` timestep embedder: load the required frozen GGUF tensors, reproduce the inference-side timestep scaling/embedding and modulation split, feed the resulting nine-way block modulation and output embedding into the existing training-step API, and add a focused real-GGUF runner that checks shapes, finite values and numerical parity against the read-only inference implementation. Do not move on to Gemma/connector integration until this AdaLN path is validated. After AdaLN, integrate cached Gemma → embeddings connector → caption projection and verify `[1,K,4096]` parity. Then resume the still-image training pipeline milestones in TODO.md.
+The inference reference is `lite_video/engine/runtime/adaln_timestep.py` (read-only). Its video path uses a 256-channel sinusoidal embedding with cosine then sine, `timestep_scale_multiplier` from GGUF config (default 1000), and `adaln_single` tensors:
+- `adaln_single.emb.timestep_embedder.linear_1.{weight,bias}`
+- `adaln_single.emb.timestep_embedder.linear_2.{weight,bias}`
+- `adaln_single.linear.{weight,bias}`
+
+For block modulation, the inference calculation is `sinusoidal(t) -> linear_1 -> SiLU -> linear_2 -> SiLU -> linear`, reshaped to `[1,1,9,4096]`. The final output-head embedding is a distinct path: `sinusoidal(t) -> linear_1 -> SiLU -> linear_2`, with no second SiLU, shaped `[1,1,4096]`. Both use `t = sigma * timestep_scale_multiplier`.
+
+Implemented independently in `trainer/adaln_timestep.py`. The focused real-GGUF runner `scripts/validate_real_adaln_timestep.py` compares both outputs against a separate inference-formula reference, checks finite values and exact expected shapes, and reports RAM/VRAM and elapsed time. Hardware validation has not yet been supplied. **Next command for the user is** `python scripts/validate_real_adaln_timestep.py` after `git pull`. Do not run `validate_image_training_step.py` again yet, and do not start Gemma/connector integration until this focused AdaLN test passes. After it passes, wire AdaLN into `run_still_image_training_step` and rerun the two-step real-GGUF training integration test.
+
 
 ## Future training loss display requirement
 
