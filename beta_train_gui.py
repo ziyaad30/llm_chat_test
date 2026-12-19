@@ -18,8 +18,13 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from inference.lite_video.management.settings import (
+    CONNECTOR_PROJECTION, GEMMA_GGUF, GEMMA_N_GPU_LAYERS, LTX_GGUF, VIDEO_VAE,
+)
+
 ROOT = Path(__file__).resolve().parent
 TRAINER = ROOT / "scripts" / "train_image_dataset.py"
+PREPROCESSOR = ROOT / "scripts" / "preprocess_image_dataset.py"
 CHECKPOINT_DIR = ROOT / "training_runs" / "checkpoints"
 ADAPTER_DIR = ROOT / "training_runs" / "adapters"
 LOSS_LOG = ROOT / "training_runs" / "loss_history.csv"
@@ -296,6 +301,8 @@ class TrainerGUI:
         self.log_text.configure(yscrollcommand=ybar.set, state="disabled")
         self.log_text.pack(side="left", fill="both", expand=True)
         ybar.pack(side="right", fill="y")
+
+        self._build_preprocess_tab(preprocess_tab)
 
     def _build_preprocess_tab(self, parent):
         parent.columnconfigure(0, weight=1)
