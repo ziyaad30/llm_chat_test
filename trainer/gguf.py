@@ -69,11 +69,14 @@ class GGUFLinearSource:
         """Build a trainable LoRA wrapper without copying the GGUF weight."""
         from trainer.linear import GGUFLoraLinear
 
-        return GGUFLoraLinear(
+        layer = GGUFLoraLinear(
             self.raw, self.qtype, self.shape, dequantize_gguf_array,
             rank=rank, alpha=alpha, bias_cpu=self.dequantize_bias("cpu"),
             compute_dtype=compute_dtype,
         )
+        # Keep the GGUFReader/mmap owner alive even if the source/store goes away.
+        layer._gguf_reader = self.reader
+        return layer
 
 
 class GGUFLinearStore:
