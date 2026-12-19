@@ -28,6 +28,7 @@ Read `dev_notes.md` before changing implementation.
 ## Phase 2 — training memory strategy
 - [x] Add non-reentrant activation checkpointing and verify recomputation/gradient parity for one complete video block.\n- [x] Implement a CPU-master video LoRA bank and per-invocation block-object reconstruction with checkpoint-driven reverse-order backward reload (prototype; hardware validation pending).
 - [x] Add an all-48-block streamed checkpoint integration path with per-block initialization and reload progress events (hardware validation pending).
+- [x] Report reload progress independently for each forward and backward pass; retain a separate cumulative reload counter.
 - [x] Apply the 7-block process working-set trim cadence during bank initialization and streamed forward/backward block reconstruction; report trim RSS before/after.
 - [ ] Validate all-48-block streamed reload and realistic sequence lengths on the GTX 1650.
 - [x] Implement per-block activation recomputation without retaining the block's internal forward activations.\n- [ ] Validate activation/memory savings at realistic video sequence lengths.
