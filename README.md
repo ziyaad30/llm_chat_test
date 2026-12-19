@@ -182,3 +182,17 @@ python scripts/validate_single_frame_one_block.py
 ```
 
 This runner performs one forward, one checkpoint-recomputed backward and one optimizer update against the real GGUF block weights. Its input hidden states and timestep modulation are synthetic: it validates neither image encoding nor the LTX image-training objective. It should be much shorter than the all-48-block test.
+
+
+## Still-image latent packing and real patchifier
+
+The single-image latent contract is `[1,128,1,H/32,W/32]`. The trainer validates and packs it into `[1,H_latent*W_latent,128]`, builds one-frame video positional bounds, then applies the frozen real-GGUF `patchify_proj` projection (`[4096,128]` plus bias) one tensor at a time. The helper keeps the VAE outside the training engine; cached latents are expected as ordinary CPU FP32 tensors.
+
+Run the short real-GGUF input-boundary check:
+
+```cmd
+git pull
+python scripts/validate_single_image_patchify.py
+```
+
+The default synthetic latent isolates packing and the real patchifier. To validate an actual cached image-VAE tensor, pass `--latent PATH.pt --height H --width W` (dimensions must be multiples of 32). Neither mode tests the diffusion noise/velocity objective yet.
