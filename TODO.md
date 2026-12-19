@@ -1,5 +1,10 @@
 # TODO
 
+## Beta desktop GUI
+- [x] Add `beta_train_gui.py`, a dark-mode Tkinter front end that launches the existing trainer as a subprocess.
+- [x] Display per-block forward/backward progress, LoRA-bank initialization, sample identity, optimizer/checkpoint events, loss and RAM/VRAM metrics.
+- [ ] Run and validate the GUI in the user's Windows CUDA environment.
+
 Read `dev_notes.md` before changing implementation.
 
 ## Phase 0 — repository conversion
