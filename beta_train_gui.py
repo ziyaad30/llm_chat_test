@@ -84,17 +84,32 @@ class TrainerGUI:
         self.current_phase = ""
         self.current_block = 0
         self.total_blocks = 48
+        self._last_loss_file_signature = None
         self._build_style()
         self._build_ui()
         self._poll_events()
         self._poll_preprocess_events()
         self._refresh_checkpoint_label()
+        self._load_loss_history(force=True)
+        self._poll_loss_file()
 
     def _build_style(self):
         style = ttk.Style()
         style.theme_use("clam")
         style.configure(".", background=BG, foreground=TEXT, font=FONT)
         style.configure("TFrame", background=BG)
+        style.configure("TNotebook", background=BG, borderwidth=0,
+                        bordercolor=BG, lightcolor=BG, darkcolor=BG,
+                        tabmargins=(0, 0, 0, 0), padding=0)
+        style.configure("TNotebook.Tab", background="#252B36", foreground=TEXT,
+                        borderwidth=0, padding=(18, 9),
+                        font=("Segoe UI Semibold", 10))
+        style.map("TNotebook.Tab",
+                  background=[("selected", "#29243D"), ("active", "#30394A")],
+                  foreground=[("selected", "#FFFFFF"), ("active", TEXT)],
+                  bordercolor=[("selected", "#29243D"), ("active", "#30394A")],
+                  lightcolor=[("selected", "#29243D"), ("active", "#30394A")],
+                  darkcolor=[("selected", "#29243D"), ("active", "#30394A")])
         style.configure("Panel.TFrame", background=PANEL)
         style.configure("TLabel", background=BG, foreground=TEXT)
         style.configure("Muted.TLabel", background=PANEL, foreground=MUTED)
@@ -599,6 +614,52 @@ class TrainerGUI:
         self.log_text.see("end")
         self.log_text.configure(state="disabled")
 
+    def _load_loss_history(self, *, force=False):
+        """Load the selected CSV so the graph survives GUI restarts."""
+        raw_path = self.loss_var.get().strip()
+        path = Path(raw_path).expanduser() if raw_path else None
+        signature = None
+        rows = []
+        if path is not None and path.is_file():
+            try:
+                stat = path.stat()
+                signature = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+                with path.open("r", newline="", encoding="utf-8-sig") as handle:
+                    for row in csv.DictReader(handle):
+                        try:
+                            loss = float(row.get("loss", ""))
+                        except (TypeError, ValueError):
+                            continue
+                        if not (loss == loss and abs(loss) != float("inf")):
+                            continue
+                        rows.append((loss, row.get("rolling_loss_10", "")))
+            except (OSError, csv.Error):
+                return
+
+        if not force and signature == self._last_loss_file_signature:
+            return
+        self._last_loss_file_signature = signature
+        self.loss_values = [item[0] for item in rows]
+        if rows:
+            latest_loss = rows[-1][0]
+            try:
+                rolling = float(rows[-1][1])
+            except (TypeError, ValueError):
+                rolling = latest_loss
+            self.last_loss = latest_loss
+            self.loss_value_label.configure(
+                text=f"Current loss: {latest_loss:.6f}     Rolling loss: {rolling:.6f}"
+            )
+        else:
+            self.last_loss = None
+            self.loss_value_label.configure(text="Current loss: —     Rolling loss: —")
+        self._draw_loss()
+
+    def _poll_loss_file(self):
+        # Also notices a CSV path edited directly in the GUI.
+        self._load_loss_history()
+        self.root.after(1000, self._poll_loss_file)
+
     def _draw_loss(self):
         canvas = self.loss_canvas
         canvas.delete("all")
@@ -697,8 +758,7 @@ class TrainerGUI:
             messagebox.showerror("Launch failed", str(exc))
             return
         self.started_at = time.perf_counter()
-        self.loss_values.clear()
-        self._draw_loss()
+        self._load_loss_history(force=True)
         self.status.configure(text="●  RUNNING", fg=GREEN)
         self.start_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
