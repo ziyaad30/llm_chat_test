@@ -487,3 +487,17 @@ Updated `beta_train_gui.py` on `trainer-dev` so the desktop application remember
 - Changes are saved as the fields are edited using Tkinter `StringVar.trace_add`; writes use a temporary file plus `os.replace` to avoid partial settings files.
 
 Only the two dataset-folder paths are persisted in this change. Other controls retain their existing startup defaults. Source-level implementation is committed; verify on Windows by selecting each folder, closing the GUI, and reopening it.
+
+
+## Forward/backward boundary working-set trim — implementation — 2026-12-19
+
+The user observed large Windows working-set releases during training and identified the forward-to-backward transition as the likely point where reclaimable pages accumulated. Source review confirmed that the streamed bank reset its seven-block counter at the end of forward and again at backward start, without performing a trim at that boundary.
+
+Implemented on `trainer/video_streaming.py` and `trainer/image_training_step.py`:
+- After the forward pass has produced the loss, call `bank.trim_before_backward()` immediately before `bank.begin_backward_recompute()` and `loss.backward()`.
+- The boundary trim uses the same `trim_working_set()` helper (Python GC plus Windows `EmptyWorkingSet`; no CUDA cache clearing).
+- It emits the existing `working_set_trim` progress event with phase `forward_to_backward`, and increments the cumulative trim-event count.
+- The normal seven-completed-block trim cadence remains intact during forward and backward. The boundary trim does not replace or alter either cadence.
+- The Tkinter event log identifies this event as “Working-set trim before backward”.
+
+The trim does not delete live autograd tensors or release their ownership; Windows may page out resident pages and fault them back in when backward needs them. The expected benefit is a lower resident working set at the transition, with possible extra page-fault cost. Windows/CUDA runtime validation and backward timing comparison remain pending.
