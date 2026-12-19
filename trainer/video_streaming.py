@@ -181,6 +181,16 @@ class StreamingVideoLoRABank:
         self._completed_since_trim = 0
         return output
 
+    def trim_before_backward(self) -> None:
+        """Trim reclaimable process pages at the forward/backward boundary."""
+        before, after = trim_working_set()
+        self._trim_events += 1
+        if self.progress_callback is not None:
+            self.progress_callback(
+                "working_set_trim", None, self._trim_events,
+                self.trim_interval, "forward_to_backward", before, after,
+            )
+
     def begin_backward_recompute(self) -> None:
         """Start a fresh 0–100% progress counter for checkpoint recomputation."""
         self._progress_phase = "backward"
