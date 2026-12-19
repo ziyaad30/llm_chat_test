@@ -275,7 +275,7 @@ def encode_video_prompt_v23(
     )
     reader = GGUFReader(str(gguf_path), mode="r")
     tensor_map = {str(t.name): t for t in reader.tensors}
-    connector_path = Path(__file__).resolve().parents[1] / "lite_video" / "conditioning" / "embeddings_connector.py"
+    connector_path = Path(__file__).resolve().parents[1] / "inference" / "lite_video" / "conditioning" / "embeddings_connector.py"
     import importlib.util
     spec = importlib.util.spec_from_file_location("_trainer_ltx23_embeddings_connector", connector_path)
     if spec is None or spec.loader is None:
