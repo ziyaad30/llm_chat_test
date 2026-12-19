@@ -132,3 +132,14 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Preserve earlier snapshots: select the optimizer-update number when available and advance past any existing filename rather than overwrite it. This also avoids collisions when a new run uses the same checkpoint directory.
 - [x] Keep the resumable optimizer/RNG state separate in `training_state.pt`; `--adapter` now acts as the filename prefix/path, defaulting to `training_runs/checkpoints/adapter.safetensors`.
 - [ ] Hardware-validate that multiple optimizer updates create distinct numbered files and that each can be loaded by the independent inference adapter checker.
+
+
+## Paired numbered adapter/checkpoint snapshots — implementation
+
+- [x] Save each optimizer update as a matching pair under `training_runs/adapters/` and `training_runs/checkpoints/`, e.g. `adapter_017.safetensors` and `training_state_017.pt`.
+- [x] Keep the adapter and resumable training state separate; both filenames share one collision-safe snapshot index.
+- [x] Never overwrite an existing adapter or checkpoint. When resuming an older checkpoint while later snapshots already exist, continue at the next unused paired index.
+- [x] Allow resuming a checkpoint with an expanded dataset, provided every image recorded in that checkpoint is still present. New images can sort anywhere in the dataset; the old shuffle order/cursor is discarded and a fresh order is generated for the expanded set. LoRA weights, AdamW state, optimizer counters and RNG state are restored.
+- [x] Preserve compatibility with the previous format-version-1 checkpoint configuration.
+- [ ] Hardware-validate two or more paired snapshots, resume from a selected numbered checkpoint, and confirm the next pair uses the same new index without overwriting prior files.
+- [ ] Hardware-validate resume after adding images and confirm the expanded dataset is accepted while changed model/training settings and removed old images are rejected.
