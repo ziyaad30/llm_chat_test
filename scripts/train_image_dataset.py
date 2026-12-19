@@ -109,6 +109,50 @@ def load_cached_records(args, gguf_path: Path) -> list[dict]:
     return ready
 
 
+def save_training_checkpoint(path: Path, *, bank, optimizer, epoch: int,
+                            next_group_index: int, order: list[int] | None,
+                            optimizer_updates: int, micro_steps: int,
+                            rolling: deque, config: dict) -> None:
+    """Atomically persist a complete optimizer-boundary resume point."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint = {
+        "format_version": 1,
+        "bank": bank.state_dict(),
+        "optimizer": optimizer.state_dict(),
+        "epoch": epoch,
+        "next_group_index": next_group_index,
+        "order": order,
+        "optimizer_updates": optimizer_updates,
+        "micro_steps": micro_steps,
+        "rolling_losses": list(rolling),
+        "python_rng_state": random.getstate(),
+        "torch_rng_state": torch.get_rng_state(),
+        "cuda_rng_states": torch.cuda.get_rng_state_all(),
+        "config": config,
+    }
+    temporary = path.with_name(path.name + ".tmp")
+    torch.save(checkpoint, temporary)
+    os.replace(temporary, path)
+
+
+def load_training_checkpoint(path: Path, *, bank, optimizer, expected_config: dict,
+                             device: torch.device) -> dict:
+    """Restore model, optimizer, counters and RNG state from a trusted local checkpoint."""
+    if not path.is_file():
+        raise FileNotFoundError(f"resume_checkpoint_not_found:{path}")
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    if checkpoint.get("format_version") != 1:
+        raise ValueError("unsupported_training_checkpoint_format")
+    if checkpoint.get("config") != expected_config:
+        raise ValueError("resume_checkpoint_training_config_mismatch")
+    bank.load_state_dict(checkpoint["bank"])
+    optimizer.load_state_dict(checkpoint["optimizer"])
+    random.setstate(checkpoint["python_rng_state"])
+    torch.set_rng_state(checkpoint["torch_rng_state"])
+    torch.cuda.set_rng_state_all(checkpoint["cuda_rng_states"])
+    return checkpoint
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-root", type=Path, required=True)
@@ -132,6 +176,10 @@ def main() -> None:
     parser.add_argument("--trim-interval", type=int, default=7)
     parser.add_argument("--seed", type=int, default=1234)
     parser.add_argument("--loss-log", type=Path, default=ROOT / "training_runs" / "loss_history.csv")
+    parser.add_argument("--checkpoint", type=Path,
+                        default=ROOT / "training_runs" / "checkpoints" / "latest.pt")
+    parser.add_argument("--resume", action="store_true",
+                        help="Resume from --checkpoint, restoring LoRA, AdamW and RNG state.")
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -188,9 +236,42 @@ def main() -> None:
     args.loss_log.parent.mkdir(parents=True, exist_ok=True)
     write_header = not args.loss_log.exists() or args.loss_log.stat().st_size == 0
     rolling = deque(maxlen=10)
-    run_started = time.perf_counter()
     optimizer_updates = 0
     micro_steps = 0
+    start_epoch = 1
+    resume_order = None
+    resume_group_index = 0
+    checkpoint_config = {
+        "dataset_root": str(args.dataset_root.resolve()),
+        "images": [record["image"] for record in records],
+        "gguf": file_fingerprint(gguf_path),
+        "blocks": list(args.blocks),
+        "rank": args.rank,
+        "width": args.width,
+        "height": args.height,
+        "gradient_accumulation": args.gradient_accumulation,
+        "learning_rate": args.lr,
+        "trim_interval": args.trim_interval,
+        "seed": args.seed,
+    }
+    if args.resume:
+        saved = load_training_checkpoint(
+            args.checkpoint, bank=bank, optimizer=optimizer,
+            expected_config=checkpoint_config, device=device,
+        )
+        start_epoch = int(saved["epoch"])
+        resume_group_index = int(saved["next_group_index"])
+        resume_order = saved["order"]
+        optimizer_updates = int(saved["optimizer_updates"])
+        micro_steps = int(saved["micro_steps"])
+        rolling.extend(float(value) for value in saved["rolling_losses"])
+        print(json.dumps({
+            "event": "block_progress", "stage": "checkpoint_resumed",
+            "checkpoint": str(args.checkpoint.resolve()), "epoch": start_epoch,
+            "next_group_index": resume_group_index,
+            "optimizer_step": optimizer_updates, "micro_step": micro_steps,
+        }, separators=(",", ":")), flush=True)
+
     with args.loss_log.open("a", newline="", encoding="utf-8") as log_file:
         writer = csv.DictWriter(log_file, fieldnames=[
             "epoch", "optimizer_step", "micro_step", "image", "loss",
@@ -200,14 +281,19 @@ def main() -> None:
             writer.writeheader()
             log_file.flush()
 
-        for epoch in range(1, args.epochs + 1):
-            order = list(range(len(records)))
-            random.shuffle(order)
+        for epoch in range(start_epoch, args.epochs + 1):
+            if epoch == start_epoch and resume_order is not None:
+                order = list(resume_order)
+            else:
+                order = list(range(len(records)))
+                random.shuffle(order)
             groups = [
                 order[i:i + args.gradient_accumulation]
                 for i in range(0, len(order), args.gradient_accumulation)
             ]
-            for group in groups:
+            first_group = resume_group_index if epoch == start_epoch else 0
+            for group_index in range(first_group, len(groups)):
+                group = groups[group_index]
                 optimizer.zero_grad(set_to_none=True)
                 group_results = []
                 for index in group:
@@ -251,12 +337,29 @@ def main() -> None:
 
                 optimizer.step()
                 optimizer_updates += 1
+                next_epoch = epoch
+                next_group_index = group_index + 1
+                next_order = order
+                if next_group_index >= len(groups):
+                    next_epoch = epoch + 1
+                    next_group_index = 0
+                    next_order = None
+                save_training_checkpoint(
+                    args.checkpoint, bank=bank, optimizer=optimizer,
+                    epoch=next_epoch, next_group_index=next_group_index,
+                    order=next_order, optimizer_updates=optimizer_updates,
+                    micro_steps=micro_steps, rolling=rolling,
+                    config=checkpoint_config,
+                )
                 print(json.dumps({
                     "event": "block_progress", "stage": "optimizer_update_complete", "epoch": epoch,
                     "optimizer_step": optimizer_updates,
                     "micro_steps": len(group),
                     "mean_group_loss": sum(item.loss for item in group_results) / len(group_results),
+                    "checkpoint": str(args.checkpoint.resolve()),
                 }, separators=(",", ":")), flush=True)
+            resume_group_index = 0
+            resume_order = None
 
     torch.cuda.synchronize(device)
     result = {
@@ -266,7 +369,7 @@ def main() -> None:
         "micro_steps": micro_steps, "optimizer_updates": optimizer_updates,
         "gradient_accumulation": args.gradient_accumulation,
         "blocks": args.blocks, "trainable_parameters": sum(p.numel() for p in bank.parameters()),
-        "loss_log": str(args.loss_log.resolve()),
+        "loss_log": str(args.loss_log.resolve()),\n        "checkpoint": str(args.checkpoint.resolve()),
         "working_set_trim_interval": args.trim_interval,
         "working_set_trim_events": bank.trim_events,
         "peak_vram_allocated_bytes": int(torch.cuda.max_memory_allocated(device)),
