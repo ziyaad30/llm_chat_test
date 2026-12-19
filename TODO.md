@@ -212,3 +212,16 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Retain the last subprocess output lines as a fallback when a child process fails without emitting structured JSON.
 - [x] Distinguish a user-requested stop from an unexpected preprocessing failure.
 - [ ] Verify the dialog and status behaviour in the user's Windows Tkinter environment with a deliberately missing caption file.
+
+
+## Flask trainer web interface — 2026-12-19
+- [x] Add `web_train_app.py` as the new primary local web interface; retain `beta_train_gui.py` as the desktop fallback.
+- [x] Keep training and preprocessing in their existing independent child scripts; do not modify the training algorithm or cache pipeline.
+- [x] Preserve the existing training controls: dataset, epochs, accumulation, image limit, dimensions, rank, learning rate, trim interval, seed, checkpoint, adapter, loss CSV and opt-in resume.
+- [x] Preserve preprocessing controls: source dataset, cache directories, model assets, dimensions, image limit, Gemma GPU layers and force rebuild.
+- [x] Add live subprocess output, block/sample progress, loss, trainer-process RSS, CUDA allocated/reserved memory, stop control and clear structured/nonzero-exit error reporting.
+- [x] Suppress routine Werkzeug request logs; run without Flask debug mode or the reloader.
+- [x] Persist web settings under the user's per-user application configuration directory, separate from the repository.
+- [ ] Install Flask in the active Windows environment and launch `python web_train_app.py`; verify the page loads and the UI remains uncluttered at the user's desktop resolution.
+- [ ] Run a deliberate preprocessing validation failure (e.g. a missing caption) and verify the browser displays the actual structured error and remains in Failed state.
+- [ ] Verify training start/stop, live progress and memory metrics in the browser; no hardware/runtime validation is claimed by this source change.
