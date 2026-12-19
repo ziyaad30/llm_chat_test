@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Sequence
 
+import numpy as np
 import torch
 from torch import nn
 import torch.nn.functional as F
@@ -67,7 +68,7 @@ class GGUFLoraLinear(nn.Module):
     def __init__(
         self,
         qweight_cpu: torch.Tensor,
-        qtype: str,
+        qtype: Any,
         shape: Sequence[int],
         dequant_fn: DequantFn,
         rank: int = 16,
@@ -78,7 +79,7 @@ class GGUFLoraLinear(nn.Module):
         super().__init__()
         if isinstance(qweight_cpu, torch.Tensor) and qweight_cpu.device.type != "cpu":
             raise ValueError("Quantized GGUF storage must remain on CPU.")
-        if not isinstance(qweight_cpu, (torch.Tensor, __import__("numpy").ndarray)):
+        if not isinstance(qweight_cpu, (torch.Tensor, np.ndarray)):
             raise TypeError("qweight_cpu must be a CPU tensor or GGUF NumPy view.")
         if rank < 1:
             raise ValueError("rank must be positive.")
