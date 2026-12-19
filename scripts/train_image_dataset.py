@@ -175,6 +175,7 @@ def next_snapshot_pair_paths(adapter_base: Path, checkpoint_base: Path,
         checkpoint_path = checkpoint_base.with_name(f"{checkpoint_base.stem}_{index:03d}{checkpoint_base.suffix}")
         if not adapter_path.exists() and not checkpoint_path.exists():
             return adapter_path, checkpoint_path, index
+        index += 1
 
 
 def next_available_snapshot_index(adapter_base: Path, checkpoint_base: Path,
