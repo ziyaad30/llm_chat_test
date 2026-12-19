@@ -526,3 +526,6 @@ The Flask layer supervises the existing `scripts/train_image_dataset.py` and `sc
 Error handling records structured JSON error payloads, preserves the failed state when the child exits nonzero, and creates a fallback error when a process exits unsuccessfully without a structured payload. The frontend presents a persistent, readable error banner and retains the bounded activity log. Werkzeug's routine access logger is set to ERROR, while Flask application exceptions remain logged. The server runs with debug and reloader disabled to avoid duplicate supervisor processes.
 
 Source implementation only. Flask installation, Windows browser rendering, deliberate missing-caption failure, and GPU training start/stop remain to be validated on the user's machine.
+
+
+Preprocessing progress refinement: the preprocessor's cache-skip and sample-complete JSON events now include the selected dataset total as well. This lets the web UI calculate accurate sample progress even when the first records are already cached; it changes event metadata only, not cache decisions or preprocessing work.
