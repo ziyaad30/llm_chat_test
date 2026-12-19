@@ -143,3 +143,9 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Preserve compatibility with the previous format-version-1 checkpoint configuration.
 - [ ] Hardware-validate two or more paired snapshots, resume from a selected numbered checkpoint, and confirm the next pair uses the same new index without overwriting prior files.
 - [ ] Hardware-validate resume after adding images and confirm the expanded dataset is accepted while changed model/training settings and removed old images are rejected.
+
+
+## Legacy checkpoint resume and snapshot collision fix
+- [x] Keep format-version-1 `training_state.pt` checkpoints readable by the paired-snapshot trainer when the original dataset and training/model configuration match.
+- [x] Fix the paired snapshot index scan so it increments past occupied adapter/checkpoint numbers instead of retrying the same occupied filename.
+- [ ] Hardware-validate resuming the user's existing `training_state.pt`, then confirm the next adapter/checkpoint pair is written without overwriting existing files.
