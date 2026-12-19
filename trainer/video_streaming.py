@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import ctypes
+import gc
+import os
+import psutil
 from typing import Iterable
 
 import torch
@@ -9,6 +13,29 @@ from torch import nn
 from torch.utils.checkpoint import checkpoint
 
 from trainer.video_transformer_block import GGUFVideoTransformerBlock
+
+
+def trim_working_set() -> tuple[int, int]:
+    """Collect garbage and ask Windows to trim this process working set."""
+    process = psutil.Process(os.getpid())
+    before = int(process.memory_info().rss)
+    gc.collect()
+    if os.name == "nt":
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        psapi.EmptyWorkingSet.argtypes = [ctypes.c_void_p]
+        psapi.EmptyWorkingSet.restype = ctypes.c_int
+        if not psapi.EmptyWorkingSet(kernel32.GetCurrentProcess()):
+            error = ctypes.get_last_error()
+            raise OSError(error, "EmptyWorkingSet failed")
+    else:
+        try:
+            ctypes.CDLL(None).malloc_trim(0)
+        except AttributeError:
+            pass
+    after = int(process.memory_info().rss)
+    return before, after
 
 
 class StreamingVideoLoRABank:
@@ -21,7 +48,8 @@ class StreamingVideoLoRABank:
 
     def __init__(self, gguf_path: str | Path, block_ids: Iterable[int] = range(48),
                  rank: int = 2, alpha: float = 2.0,
-                 compute_dtype: torch.dtype = torch.float16, progress_callback=None):
+                 compute_dtype: torch.dtype = torch.float16, progress_callback=None,
+                 trim_interval: int = 7):
         self.gguf_path = Path(gguf_path)
         self.block_ids = tuple(int(v) for v in block_ids)
         if not self.block_ids or len(set(self.block_ids)) != len(self.block_ids):
@@ -31,6 +59,11 @@ class StreamingVideoLoRABank:
         self.rank, self.alpha = int(rank), float(alpha)
         self.compute_dtype = compute_dtype
         self.progress_callback = progress_callback
+        self.trim_interval = int(trim_interval)
+        if self.trim_interval < 1:
+            raise ValueError("trim_interval_must_be_positive")
+        self._trim_events = 0
+        self._completed_since_trim = 0
         self._parameters: dict[int, dict[str, nn.Parameter]] = {}
         self._reload_calls = 0
         self._initialize_cpu_master_bank()
@@ -44,6 +77,21 @@ class StreamingVideoLoRABank:
             self.gguf_path, block=block_id, rank=self.rank,
             alpha=self.alpha, compute_dtype=self.compute_dtype,
         )
+
+    @property
+    def trim_events(self) -> int:
+        return self._trim_events
+
+    def _completed_block(self, stage: str, block_id: int) -> None:
+        self._completed_since_trim += 1
+        if self._completed_since_trim < self.trim_interval:
+            return
+        before, after = trim_working_set()
+        self._trim_events += 1
+        self._completed_since_trim = 0
+        if self.progress_callback is not None:
+            self.progress_callback("working_set_trim", block_id, self._trim_events,
+                                   self.trim_interval, stage, before, after)
 
     def _initialize_cpu_master_bank(self) -> None:
         for block_id in self.block_ids:
@@ -62,6 +110,7 @@ class StreamingVideoLoRABank:
             finally:
                 block.close()
                 del block
+                self._completed_block("bank_initialization", block_id)
 
     @staticmethod
     def _inject(block: nn.Module, masters: dict[str, nn.Parameter]) -> None:
@@ -103,6 +152,7 @@ class StreamingVideoLoRABank:
                 # Projection autograd contexts retain the mmap reader until backward.
                 active.close()
                 del active
+                self._completed_block("block_execution", block_id)
 
         return checkpoint(
             reload_and_run, video_hidden, text_context, timestep_modulation,
