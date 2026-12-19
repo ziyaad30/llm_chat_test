@@ -136,3 +136,12 @@ The intended training data is individual still images, not long video clips. The
 ## Fast single-frame smoke test
 
 `scripts/validate_single_frame_one_block.py` exercises block 0 only, with one frame and a default 1×1 latent-token grid, one short text context, one forward, one checkpoint-recomputed backward and one optimizer update. It uses synthetic hidden states/modulation and the real GGUF block weights. This is intentionally a short transformer/geometry smoke test; it does not encode an image, validate VAE latents, or prove the diffusion objective. Every new standalone script must retain the repository-root `sys.path` bootstrap before importing `trainer`.
+
+
+## Still-image latent and patchifier contract
+
+The read-only standalone inference reference establishes the single-image VAE output as channel-first `[1,128,1,H/32,W/32]`, with spatial dimensions divisible by 32. Its image preprocessing converts to RGB, scales pixels to `[0,1]`, then the VAE path maps them to `[-1,1]` before encoding; the encoder is returned to CPU after encoding. The reference image encoder returns a CPU FP32 latent. For the trainer, cached latents should therefore be stored as ordinary CPU FP32 tensors and revalidated before use; do not load or keep the VAE resident during transformer training.
+
+The reference transformer input ordering is `latent.permute(0,2,3,4,1).reshape(B,T,128)`, giving `H_latent * W_latent` video tokens for one still image. The frozen GGUF `patchify_proj.weight` is `[4096,128]` (BF16 in the audited Sulphur checkpoint) and its bias is `[4096]` (F32). One-frame positional bounds use the same video grid builder with scale factors `(8,32,32)` and the configured FPS. No audio tensors or audio adapters are part of this image path.
+
+`trainer/video_input.py` implements strict cached-latent validation, token packing, one-frame position bounds and one-at-a-time frozen GGUF patchifier projection. `scripts/validate_single_image_patchify.py` checks the real GGUF projection and reports RAM/VRAM/timing. Its default synthetic latent mode does not claim VAE parity; pass `--latent PATH.pt` to validate a cached tensor from the real image VAE. The image VAE itself is intentionally not imported into this trainer repository.
