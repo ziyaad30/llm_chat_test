@@ -12,9 +12,11 @@ Read `dev_notes.md` before changing implementation.
 - [ ] Run tests in the user's Windows CUDA environment.
 
 ## Phase 1 — prove real quantized linear backward
-- [x] Inspect GGUF tensor metadata and quantization block layouts using the existing inference reader/tests.\n- [x] Add mmap-backed GGUF tensor references and one-tensor-at-a-time dequantization.
+- [x] Inspect GGUF tensor metadata and quantization block layouts using the existing inference reader/tests.
+- [x] Add mmap-backed GGUF tensor references and one-tensor-at-a-time dequantization.
 - [x] Reuse the upstream GGUF quantization decoder for one selected Q4_K_M-model tensor at a time; preserve each tensor's own GGML type.
-- [x] Validate selected tensor element count, PyTorch orientation and dequantized shape against the existing inference naming/layout contract.\n- [ ] Add exhaustive quantization-block alignment/stride checks for every GGML type used by the target checkpoint.
+- [x] Validate selected tensor element count, PyTorch orientation and dequantized shape against the existing inference naming/layout contract.
+- [ ] Add exhaustive quantization-block alignment/stride checks for every GGML type used by the target checkpoint.
 - [x] Implement real Q4_K_M forward and input-gradient operations for a selected attention projection.
 - [x] Compare real projection output against the FP32 dequantized `F.linear` reference, including its GGUF bias.
 - [x] Add finite-difference checks for LoRA A/B gradients in the real-GGUF projection runner.
@@ -29,8 +31,11 @@ Read `dev_notes.md` before changing implementation.
 - [ ] Measure activation and gradient memory for realistic sequence buckets.
 - [ ] Select optimizer/state placement from measurements; do not assume bitsandbytes is required.
 
-## Phase 3 — Sulphur 2 paired-block backward\n\nCurrent implementation: real-GGUF video self-attention has passed the user's GTX 1650 integration run. Audio self-attention is now implemented and awaiting its real-GGUF hardware run. Neither component constitutes a complete transformer block.
-- [x] Implement GGUF-backed video self-attention forward with LoRA on q/k/v/output (and optional gate) projections, split RoPE, Q/K RMS normalization and SDPA.\n- [x] Validate real video self-attention forward parity, backward gradients and optimizer updates on the user's GTX 1650.
+## Phase 3 — Sulphur 2 paired-block backward
+
+Current implementation: real-GGUF video self-attention has passed the user's GTX 1650 integration run. Audio self-attention is now implemented and awaiting its real-GGUF hardware run. Neither component constitutes a complete transformer block.
+- [x] Implement GGUF-backed video self-attention forward with LoRA on q/k/v/output (and optional gate) projections, split RoPE, Q/K RMS normalization and SDPA.
+- [x] Validate real video self-attention forward parity, backward gradients and optimizer updates on the user's GTX 1650.
 - [x] Implement GGUF-backed audio self-attention with LoRA q/k/v/output (and optional gate), Q/K RMS normalization, causal audio patchifier bounds, 1D split RoPE and SDPA.
 - [ ] Validate audio self-attention forward parity, backward gradients and optimizer updates on the user's GTX 1650.
 - [ ] Implement text cross-attention backward.
