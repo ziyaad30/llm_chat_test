@@ -428,3 +428,14 @@ The first five rows were from epoch 1 and showed:
 - Five microsteps and three optimizer-step labels (the third accumulation group was only partially represented in the supplied excerpt).
 - Rolling loss moved from approximately 0.9212 to 0.7674 over those five rows; this is too little data to draw a training-quality conclusion.
 - Token count was 576 for each image.
+
+
+## Tkinter context menus and RAM metric clarification — 2026-12-19
+
+Updated `beta_train_gui.py` on `trainer-dev`:
+- Every editable path field and numeric setting field now has a Windows right-click menu for Cut, Copy, Paste and Select all. Ctrl+A also selects all in these fields.
+- The read-only live event log has right-click Copy and Select all, plus Ctrl+A. Paste/Cut are intentionally omitted because the log is read-only.
+- Renamed the RAM card from "SYSTEM RAM" to "TRAINER PROCESS RSS". The JSON `ram_rss_bytes` metric is collected inside the trainer child process, so it excludes the Tkinter parent process and is not total system RAM. The reported working-set trim release is likewise measured for the trainer process.
+- The user's observation that GUI-launched training appears to use more memory than the command-line run remains a follow-up investigation. Measure parent and child RSS separately before attributing the difference to Tkinter or the trainer.
+
+No training algorithm, cache, checkpoint, or LoRA behaviour was changed. GUI interaction has not yet been runtime-tested on the user's Windows machine; pull and verify the right-click menus there.
