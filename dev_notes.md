@@ -351,3 +351,8 @@ Corrected the dataset trainer so it writes two distinct artifacts after every op
 Defaults: `training_runs/checkpoints/adapter.safetensors` and `training_runs/checkpoints/training_state.pt`. The adapter is atomically replaced after each optimizer update. Hardware validation against the inference `LoRAStore` remains pending.
 
 Exporter mapping audit also includes the optional `attn2.to_gate_logits` LoRA when present; final JSON output formatting was corrected during source verification.
+
+
+## Automatic all-48-block training default — 2026-12-19
+
+Corrected the dataset trainer default: `--blocks` now defaults to `list(range(48))`, so a normal training command automatically creates LoRA parameters for and streams all 48 Sulphur 2 video transformer blocks. Users should not need to enumerate block IDs. The optional `--blocks` argument remains available for intentional reduced-block smoke tests only. The default training command should omit `--blocks`; full 48-block GTX 1650 execution is still a hardware validation milestone, not yet claimed as passed.
