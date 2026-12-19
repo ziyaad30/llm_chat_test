@@ -17,7 +17,7 @@ The first milestone is a custom quantized linear autograd operation:
 - Train LoRA A/B parameters in FP32.
 - Verify outputs and gradients against a full-precision reference.
 
-`trainer/linear.py` currently provides a generic autograd/LoRA wrapper with an injected dequantization callback. `trainer/gguf.py` now opens GGUF files through the same `GGUFReader` path used by the existing inference repository, keeps selected tensor data as mmap-backed NumPy views, and dequantizes only the active tensor through `gguf.quants.dequantize`. Q4_K_M is a model-level mixed quantization: each selected tensor carries its own GGUF quantization type. End-to-end real-model gradient validation remains outstanding.
+`trainer/linear.py` currently provides a generic autograd/LoRA wrapper with an injected dequantization callback. `trainer/gguf.py` now opens GGUF files through the same `GGUFReader` path used by the existing inference repository, keeps selected tensor data as mmap-backed NumPy views, and dequantizes only the active tensor through `gguf.quants.dequantize`. Q4_K_M is a model-level mixed quantization: each selected tensor carries its own GGUF quantization type. Real single-projection validation now checks weight+bias parity against `torch.nn.functional.linear`, propagates input gradients, and finite-difference-checks LoRA A/B gradients. This remains a projection-level proof, not a complete transformer training backward.
 
 ## Target environment
 
@@ -45,7 +45,13 @@ python -m unittest discover -s tests -v
 
 The CPU tests validate autograd plumbing and mmap-backed NumPy storage. `tests/test_real_gguf.py` additionally checks and dequantizes `transformer_blocks.0.attn1.to_q.weight` from the local Sulphur 2 GGUF when present; it is skipped when the model file is absent. This is a single-projection integration check, not evidence that the full transformer training backward is implemented.
 
-Run CUDA-specific tests from the user's existing `wan_312_triton32` environment once implemented. Do not install a different PyTorch build through this repository's dependency file.
+Run the real-model validation from the existing `wan_312_triton32` environment:
+
+```bash
+python scripts/validate_real_projection.py
+```
+
+The runner prints concise JSON progress for GGUF loading, dequantization, forward parity, backward, finite-difference checks and RAM/VRAM measurements, followed by one JSON result. Use `--device cpu` to force CPU or `--gguf PATH` to override the checkpoint. Keep `unittest` for development; this is the primary manual integration command. Do not install a different PyTorch build through this repository's dependency file.
 
 ## Non-negotiable design constraints
 
