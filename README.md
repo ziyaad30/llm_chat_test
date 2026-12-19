@@ -224,3 +224,17 @@ python scripts/validate_image_timestep_sampler.py
 ```
 
 This checks distribution bounds and sequence-length handling; it does not yet integrate the sampler with a complete transformer training step.
+
+
+## Integrated still-image training-step prototype
+
+The first end-to-end *transformer-side* image training-step API is now in place. It combines the sampled flow-matching noise/velocity target, real GGUF patchifier, streamed video-only LoRA blocks, frozen GGUF output head and FP32 loss with an optimizer update. Audio is not loaded or trained.
+
+Run the short real-GGUF check:
+
+```cmd
+git pull
+python scripts/validate_image_training_step.py
+```
+
+It defaults to block 0 and a 1-token latent geometry and performs two optimizer steps. You can pass `--latent PATH.pt` for a real cached image latent and `--text-context PATH.pt` for an already-projected `[1,K,4096]` text context. The current runner intentionally uses zero timestep modulation and synthetic text context unless a context file is supplied. Therefore it validates real GGUF transformer/output/loss/LoRA optimizer integration, **not yet** the actual checkpoint AdaLN timestep embedder or Gemma/connector/caption-projection path. Those are the immediate next tasks after this hardware check.
