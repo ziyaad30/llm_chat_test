@@ -48,11 +48,12 @@ def apply_audio_split_rope(value: torch.Tensor, frequencies) -> torch.Tensor:
                       second * cosine + first * sine), dim=-1)
 
 
-class GGUFAudioSelfAttention:
+class GGUFAudioSelfAttention(nn.Module):
     """Real GGUF-backed Sulphur audio self-attention with trainable LoRA projections."""
 
     def __init__(self, gguf_path, block=0, rank=2, alpha=2.0,
                  compute_dtype=torch.float16):
+        super().__init__()
         self.store = GGUFLinearStore(gguf_path)
         self.block = int(block)
         prefix = f"transformer_blocks.{self.block}.audio_attn1."
@@ -80,15 +81,15 @@ class GGUFAudioSelfAttention:
                                       torch.device("cpu")).reshape(-1)
         if value.numel() != WIDTH:
             raise RuntimeError(f"invalid_audio_norm_width:{name}:{value.numel()}")
-        setattr(self, attribute, value)
+        self.register_buffer(attribute, value, persistent=False)
 
-    def parameters(self):
+    def lora_parameters(self):
         for layer_name in ("to_q", "to_k", "to_v", "to_out", "to_gate"):
             layer = getattr(self, layer_name)
             if layer is not None:
                 yield from layer.parameters()
 
-    def __call__(self, hidden, position_bounds):
+    def forward(self, hidden, position_bounds):
         if hidden.ndim != 3 or hidden.shape[-1] != WIDTH:
             raise ValueError("audio_hidden_must_have_shape_[B,T,2048]")
         if position_bounds.shape[2] != hidden.shape[1]:
