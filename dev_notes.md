@@ -461,3 +461,18 @@ Updated `beta_train_gui.py` on `trainer-dev`:
 - The ttk Notebook now has dark inactive/selected tab backgrounds, readable light tab text, and a zero-border dark notebook surface to remove the bright outline.
 
 Validation: source-level anchor checks passed during the edit. Tkinter rendering and live file-refresh behaviour have not been run in the user's Windows environment; verify visually after pulling.
+
+
+## GUI-vs-CLI RAM discrepancy — checkpoint resume retention — 2026-12-19
+
+Code inspection identified a concrete GUI/CLI execution mismatch and a persistent CPU-memory retention issue:
+
+- The GUI selected the newest existing `training_state_*.pt` checkpoint and automatically enabled `--resume` whenever that file existed. The CLI trainer defaults to a fresh run unless `--resume` is explicitly supplied. Therefore, the GUI could silently run a resume while the equivalent CMD command ran fresh.
+- `load_training_checkpoint()` deserializes the entire checkpoint onto CPU. It restores the LoRA bank and AdamW optimizer, then returns the original checkpoint dictionary. The caller kept that dictionary in the local `saved` variable for the entire training loop, retaining an additional copy of checkpoint bank/optimizer tensors after restoration. On a full 48-block rank-2 run, this is avoidable persistent CPU RAM.
+
+Fix committed:
+- GUI resume checkbox now defaults OFF; resume must be explicitly selected.
+- After restoring checkpoint state, the trainer extracts only scalar counters, the small sample-order list and resume cursor, deletes the deserialized checkpoint dictionary and runs garbage collection before entering training.
+- No model, optimizer, gradient, dataset, or training algorithm behavior was changed. Explicit resume remains supported.
+
+This is a source-level root cause for additional GUI-run memory when an existing checkpoint caused automatic resume, but the exact number of bytes saved depends on the user's checkpoint. Runtime RAM comparison still needs to be measured on the user's Windows/CUDA environment after pulling.
