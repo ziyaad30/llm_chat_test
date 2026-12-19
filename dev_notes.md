@@ -476,3 +476,14 @@ Fix committed:
 - No model, optimizer, gradient, dataset, or training algorithm behavior was changed. Explicit resume remains supported.
 
 This is a source-level root cause for additional GUI-run memory when an existing checkpoint caused automatic resume, but the exact number of bytes saved depends on the user's checkpoint. Runtime RAM comparison still needs to be measured on the user's Windows/CUDA environment after pulling.
+
+
+## Tkinter dataset-path persistence — implementation — 2026-12-19
+
+Updated `beta_train_gui.py` on `trainer-dev` so the desktop application remembers both dataset-folder fields between launches:
+- The Training tab restores the last selected/typed dataset root. On a first launch with no saved setting, the field remains blank as before.
+- The Preprocessing tab restores its own source dataset folder. On a first launch, it retains the existing `captioned_feet` default.
+- Settings are stored locally in `%APPDATA%\\SulphurLoRATrainer\\gui_settings.json` on Windows (standard per-user config directory on other platforms), not in a web UI or repository file.
+- Changes are saved as the fields are edited using Tkinter `StringVar.trace_add`; writes use a temporary file plus `os.replace` to avoid partial settings files.
+
+Only the two dataset-folder paths are persisted in this change. Other controls retain their existing startup defaults. Source-level implementation is committed; verify on Windows by selecting each folder, closing the GUI, and reopening it.
