@@ -379,3 +379,12 @@ Both files share one collision-safe index. The adapter is inference-only; the Py
 To resume, pass the exact checkpoint file with `--checkpoint PATH --resume`. The saved dataset may be extended: every image recorded by the checkpoint must still exist in the current selected dataset, but new images may sort anywhere. If images were added, the old order and cursor are discarded, the current dataset is shuffled afresh at the saved epoch, and the restored LoRA/AdamW/counters/RNG continue. Removing an old image or changing the GGUF/training configuration remains a hard mismatch. Old format-version-1 checkpoints remain readable when their original configuration matches.
 
 Default output folders are `training_runs/adapters/` and `training_runs/checkpoints/`. This implementation has not yet been hardware-validated; do not claim paired snapshot/resume behavior as passed until the user supplies a real run result.
+
+
+## Legacy training_state.pt resume — compatibility and collision fix — 2026-12-19
+
+The current `scripts/train_image_dataset.py` accepts both format-version-1 legacy checkpoints and format-version-2 paired snapshots. For a legacy checkpoint, the saved image list is read from `config.images`; that field is excluded from the strict training-configuration comparison, then checked separately to ensure all saved images remain in the current selected dataset. The old shuffled order/cursor is retained when the dataset is unchanged. The legacy snapshot sequence falls back to the saved optimizer-update count, and subsequent updates are written as paired numbered files under the current `adapters/` and `checkpoints/` folders.
+
+A review found that the collision scan in `next_snapshot_pair_paths` did not increment its candidate index when a filename was already occupied, which could loop indefinitely on a collision. Fixed by incrementing the index after each occupied pair. This fix is committed; actual Windows/CUDA resume from the user's legacy checkpoint remains pending and must be verified before claiming hardware validation.
+
+To resume the old checkpoint, pass its exact path with `--checkpoint ... --resume`, and repeat the original dataset root and training/model settings. The checkpoint's configuration comparison remains strict; use the same selected image set for a faithful continuation. Dataset additions are supported only when the new selected set contains every image saved in the checkpoint, and all new samples must already have valid latent/context cache pairs.
