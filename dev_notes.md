@@ -356,3 +356,12 @@ Exporter mapping audit also includes the optional `attn2.to_gate_logits` LoRA wh
 ## Automatic all-48-block training default — 2026-12-19
 
 Corrected the dataset trainer default: `--blocks` now defaults to `list(range(48))`, so a normal training command automatically creates LoRA parameters for and streams all 48 Sulphur 2 video transformer blocks. Users should not need to enumerate block IDs. The optional `--blocks` argument remains available for intentional reduced-block smoke tests only. The default training command should omit `--blocks`; full 48-block GTX 1650 execution is still a hardware validation milestone, not yet claimed as passed.
+
+
+## Numbered SafeTensors adapter snapshots — implementation — 2026-12-19
+
+Updated `scripts/train_image_dataset.py` so each successful optimizer update exports a distinct inference adapter file using the configured `--adapter` path as a prefix. The default produces `training_runs/checkpoints/adapter_001.safetensors`, `adapter_002.safetensors`, etc. Snapshot numbering follows the optimizer-update count when that filename is free; if it already exists (for example, starting a fresh run in a directory containing previous snapshots), the exporter advances to the next unused number. Existing adapter files are never overwritten.
+
+The separate resumable `training_state.pt` checkpoint remains unchanged and continues to be saved after every optimizer update. Progress JSON now reports the exact numbered adapter path and snapshot index; final JSON reports the latest adapter produced by that process. `--adapter` remains configurable and supplies the base filename/prefix. This implementation does not change a process that is already running; pull the branch before starting the next training run.
+
+Hardware validation of multiple sequential snapshots and independent loading of each snapshot remains pending.
