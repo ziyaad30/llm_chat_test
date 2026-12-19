@@ -156,9 +156,10 @@ class GGUFVideoSelfAttention(nn.Module):
         )
         attended = attended.transpose(1, 2).contiguous().view(batch, tokens, WIDTH)
         if self.to_gate is not None:
-            gate = self.to_gate(hidden).view(batch, tokens, HEADS, HEAD_DIM)
+            # Sulphur's gate emits one scalar per attention head, not per feature.
+            gate = self.to_gate(hidden).view(batch, tokens, HEADS)
             attended = attended.view(batch, tokens, HEADS, HEAD_DIM)
-            attended = attended * (2.0 * torch.sigmoid(gate))
+            attended = attended * (2.0 * torch.sigmoid(gate).unsqueeze(-1))
             attended = attended.reshape(batch, tokens, WIDTH)
         return self.to_out(attended)
 
