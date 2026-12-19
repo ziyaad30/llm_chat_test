@@ -134,3 +134,14 @@ python scripts/validate_video_transformer_block.py
 ```
 
 The real-GGUF runner compares against a dense reference, checks video/context gradients, verifies updates to every attention and FFN LoRA A/B factor, and reports RAM/VRAM and per-step timings. GTX 1650 hardware validation is pending. Audio and bidirectional AV attention remain excluded; this is not yet the complete paired video/audio block.
+
+
+## Activation checkpointing
+
+A non-reentrant activation-checkpoint wrapper is available for the complete video-side block:
+
+```bash
+python scripts/validate_video_block_checkpoint.py
+```
+
+The real-GGUF test compares ordinary and checkpointed outputs, input gradients and all video LoRA gradients, and confirms that the block is recomputed during backward. This first milestone checkpoints one block while its module object remains resident. It does **not** yet implement block eviction/reconstruction or reverse-order streaming across all 48 blocks; memory savings at realistic video lengths still need GTX 1650 measurement.
