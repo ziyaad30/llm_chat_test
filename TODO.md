@@ -26,9 +26,10 @@ Read `dev_notes.md` before changing implementation.
 - [ ] Verify temporary projection weights are not retained between calls.
 
 ## Phase 2 — training memory strategy
-- [x] Add non-reentrant activation checkpointing and verify recomputation/gradient parity for one complete video block.\n- [ ] Implement block-object eviction/reconstruction and reverse-order 48-block reload scheduling.
+- [x] Add non-reentrant activation checkpointing and verify recomputation/gradient parity for one complete video block.\n- [x] Implement a CPU-master video LoRA bank and per-invocation block-object reconstruction with checkpoint-driven reverse-order backward reload (prototype; hardware validation pending).
+- [ ] Scale streamed reload from selected blocks to all 48 blocks and validate realistic sequence lengths.
 - [x] Implement per-block activation recomputation without retaining the block's internal forward activations.\n- [ ] Validate activation/memory savings at realistic video sequence lengths.
-- [ ] Measure activation and gradient memory for realistic sequence buckets.
+- [ ] Measure activation and gradient memory for realistic sequence buckets, comparing resident and streamed execution.
 - [ ] Select optimizer/state placement from measurements; do not assume bitsandbytes is required.
 
 ## Phase 3 — Sulphur 2 paired-block backward
