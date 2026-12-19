@@ -89,21 +89,16 @@ def compute_video_adaln(gguf_path: str | Path, sigma: float, *,
     embedded = sinusoidal_timestep(timestep, device=target, dtype=compute_dtype)
     hidden = F.silu(_linear(tensors, prefix, "linear_1", embedded, target, compute_dtype))
     del embedded
-    hidden2 = F.silu(_linear(tensors, prefix, "linear_2", hidden, target, compute_dtype))
+    # This linear_2 result is the output-head embedding. The block modulation
+    # path applies one additional SiLU before its 9-way projection.
+    output_embedding = _linear(tensors, prefix, "linear_2", hidden, target, compute_dtype)
     del hidden
-    modulation = _linear(tensors, prefix, "linear", hidden2, target, compute_dtype)
-    del hidden2
+    modulation = _linear(
+        tensors, prefix, "linear", F.silu(output_embedding), target, compute_dtype
+    )
     if tuple(modulation.shape) != (1, 9 * 4096):
         raise RuntimeError("adaln_modulation_shape_invalid")
     modulation = modulation.reshape(1, 1, 9, 4096)
-
-    # The output head uses the same sinusoidal -> linear_1 -> SiLU -> linear_2
-    # embedding, but does not apply the extra SiLU used before the 9-way projection.
-    embedded_out = sinusoidal_timestep(timestep, device=target, dtype=compute_dtype)
-    out_hidden = F.silu(_linear(tensors, prefix, "linear_1", embedded_out, target, compute_dtype))
-    del embedded_out
-    output_embedding = _linear(tensors, prefix, "linear_2", out_hidden, target, compute_dtype)
-    del out_hidden
     output_embedding = output_embedding[:, None, :]
 
     if (not bool(torch.isfinite(modulation).all().item())
