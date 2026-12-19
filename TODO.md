@@ -49,10 +49,13 @@ Current implementation: real-GGUF video self-attention has passed the user's GTX
 - [x] Implement and hardware-validate video FFN forward/backward with AdaLN scale/shift/gate, tanh-approximate GELU, and LoRA on both FFN projections.
 - [ ] Verify one complete paired video/audio block against a reference.
 
-- [ ] Validate the complete video self-attention + text cross-attention + FFN block on the user's GTX 1650.\n\n## Phase 4 — diffusion training
-- [ ] Specify the exact LTX-2.3/Sulphur 2 noise/velocity objective and scheduler behavior.
-- [ ] Define dataset, latent, audio and cached Gemma embedding contracts.
-- [ ] Implement a minimal training step and gradient accumulation.
+- [ ] Validate the complete video self-attention + text cross-attention + FFN block on the user's GTX 1650.\n\n## Phase 4 — still-image LoRA training
+The target dataset is still images, not long video clips. Reuse the video-side transformer path with the correct single-image latent/patchification contract. Audio LoRA training is excluded.
+- [x] Add a fast one-block, one-frame geometry smoke test (synthetic hidden states only; not image-VAE validation).
+- [ ] Verify the exact LTX-2.3/Sulphur 2 image VAE latent, patchification and positional-geometry contract.
+- [ ] Specify the exact image-training noise/velocity objective and scheduler behavior.
+- [ ] Define still-image dataset, cached image-latent and cached Gemma embedding contracts.
+- [ ] Implement a minimal still-image training step and gradient accumulation.
 - [ ] Demonstrate finite loss and repeatable LoRA updates.
 - [ ] Save adapters in the format consumed by the existing inference runtime.
 - [ ] Verify a trained adapter using the independent inference implementation.
