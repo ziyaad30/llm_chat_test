@@ -541,3 +541,12 @@ No training loop, loss calculation, checkpoint, optimizer, LoRA rank, or memory 
 ## Current sample display fix — 2026-12-19
 
 Fixed `web_train_app.py` progress parsing so block-level `block_progress` events that do not carry an `image` field retain the most recently reported sample filename. Previously, the initial `training_sample_started` event populated the filename, but subsequent transformer block progress events replaced the progress object with `image=None`, causing the UI to fall back to `—` while training was busy. No trainer or training behavior changed. Windows browser verification remains pending.
+
+
+## Backward-pass working-set trim progress display — 2026-12-19
+
+User observation for a later UI fix: the live progress bar briefly drops to 0 and then returns to its previous value when a `working_set_trim` event appears. The user reports that this happens only during the backward pass.
+
+Likely UI event-handling issue: a trim event is being allowed to update/reset the training progress state despite not representing a new training step. Keep `working_set_trim` visible in the activity log, but handle it separately from progress updates. It must not overwrite the current progress percentage, completed/total counts, or active sample.
+
+Fix and validate later. Do not alter the trim operation, trim cadence, or training behavior to solve this display issue.
