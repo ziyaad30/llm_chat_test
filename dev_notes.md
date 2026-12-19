@@ -252,3 +252,35 @@ Vendored the standalone LTX-2.3 `conditioning/embeddings_connector.py` implement
 The connector executes in FP32 on CUDA for the GTX 1650 SM75 path. It is streamed block-by-block and trims the Windows process working set at the established seven-block boundary; it deliberately does not call `torch.cuda.empty_cache()`. The installed custom `llama-cpp-python` build must expose `llama_get_gemma3_layer_outputs`; this is an existing local dependency and must not be replaced with a stock wheel. Gemma settings are read from the vendored `management/settings.py` (`n_batch=512`, `n_ctx=1024`, 15 GPU layers by default).
 
 Added `scripts/validate_real_image_text_conditioning.py`. It accepts the actual image caption, emits machine-readable progress with RSS/VRAM, and saves a CPU FP32 `text_context` tensor plus metadata for the training-step runner. The code and runner are committed, but the real Gemma/projection/connector hardware execution is **not yet validated**. Do not mark this milestone complete until the user supplies a successful result.
+
+
+## Existing Modal feet_dataset preprocessing — 2026-12-19
+
+The training dataset is the existing Modal volume `h3-models`, stored at remote root `/feet_dataset` (mounted as `/models/feet_dataset` in the earlier Modal workflow). Its exact layout is:
+
+```text
+feet_dataset/
+    dataset.json
+    images/
+    captions/
+```
+
+`dataset.json` is a JSON array. Each record is `{"video":"images/<image filename>","caption":"<caption text>"}`. The manifest caption is the conditioning source; the same-stem `.txt` caption files are retained under `captions/` as part of the original dataset layout. Do not invent a new manifest format or require a separate prompt list.
+
+Added `scripts/preprocess_image_dataset.py` to consume a local copy/mount of that exact dataset. It validates each manifest record and image path, then creates:
+- `cached_latents/<image-stem>__<path-hash>.pt`: CPU FP32 LTX-2.3 image VAE latent.
+- `cached_conditioning/<image-stem>__<path-hash>.pt`: CPU FP32 `text_context` from real Gemma capture, LTX aggregate projection and the eight streamed video connector blocks.
+
+The script reuses the existing one-image VAE exporter and real conditioning runner rather than duplicating their implementations. It processes one manifest item at a time and invokes the VAE and Gemma stages as separate child processes. This is deliberate: Gemma's native allocations and model memory are released when its child process exits, before another image is processed. The trainer will consume the two cache files; it must not run Gemma for every training step/epoch.
+
+Cache sidecar metadata records the source image fingerprint, exact caption hash, model asset fingerprints, target dimensions and cache paths. A current cache is skipped on subsequent runs; changed image/caption/model asset/dimensions cause regeneration. Use `--force` to rebuild regardless.
+
+The script defaults to the already hardware-tested 256×256 image preprocessing size. Both dimensions must be multiples of 32. Larger training resolution remains an explicit choice and requires its own memory validation.
+
+**Run against the local copy of the Modal volume** (the folder supplied to `--dataset-root` must contain `dataset.json`, `images/` and `captions/`):
+
+```powershell
+python scripts/preprocess_image_dataset.py --dataset-root "FULL_PATH_TO_FEET_DATASET"
+```
+
+The implementation is committed, but dataset-wide hardware execution is pending. Do not mark preprocessing hardware validation complete until the user supplies the final JSON summary.
