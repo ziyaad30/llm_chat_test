@@ -12,7 +12,7 @@ Read `dev_notes.md` before changing implementation.
 - [ ] Run tests in the user's Windows CUDA environment.
 
 ## Phase 1 — prove real quantized linear backward
-- [ ] Inspect GGUF tensor metadata and quantization block layouts.
+- [x] Inspect GGUF tensor metadata and quantization block layouts using the existing inference reader/tests.\n- [x] Add mmap-backed GGUF tensor references and one-tensor-at-a-time dequantization.
 - [ ] Implement Q4_K_M constituent tensor decoding without full-model dequantization.
 - [ ] Validate tensor shapes, orientation, offsets, strides and block alignment.
 - [ ] Implement real Q4_K_M forward and input-gradient operations.
