@@ -48,7 +48,7 @@ Pause for user input only when a genuinely blocking missing requirement, destruc
 ## Video self-attention implementation status
 `trainer/video_attention.py` now provides a real-GGUF video self-attention module for one Sulphur block: q/k/v and output LoRA projections, optional gate projection, frozen checkpoint Q/K RMS weights, latent-grid split RoPE, and PyTorch scaled-dot-product attention. `scripts/validate_video_self_attention.py` compares its zero-LoRA output to a dense reference assembled from the same real GGUF tensors, then runs repeated backward/Adam steps and reports memory/timing.
 
-This is an implementation milestone only. Do not mark its numerical parity, backward, optimizer, or GTX1650 memory behavior as validated until the user supplies a successful runner result. After a successful result, continue automatically to the next missing component (video text cross-attention / audio self-attention, then AV attention and FFN) without asking for permission to proceed.
+The user supplied a successful GTX 1650 run for this slice; see the hardware result below. The next video-only component is text cross-attention. Audio is excluded from training.
 
 
 ## Video self-attention hardware result
