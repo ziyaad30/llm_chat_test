@@ -184,6 +184,27 @@ def next_available_snapshot_index(adapter_base: Path, checkpoint_base: Path,
     return next_snapshot_pair_paths(adapter_base, checkpoint_base, start_index)[2]
 
 
+def highest_existing_snapshot_index(*bases: Path) -> int:
+    """Return the highest numeric suffix across the adapter/checkpoint series."""
+    import re
+
+    highest = 0
+    for base in bases:
+        if base.parent.is_dir():
+            pattern = re.compile(
+                rf"^{re.escape(base.stem)}_(\d{{3,}}){re.escape(base.suffix)}$",
+                re.IGNORECASE,
+            )
+            try:
+                for path in base.parent.iterdir():
+                    match = pattern.fullmatch(path.name)
+                    if path.is_file() and match:
+                        highest = max(highest, int(match.group(1)))
+            except OSError:
+                continue
+    return highest
+
+
 def retain_training_state_checkpoints(
     checkpoint_base: Path,
     keep_last: int,
@@ -207,11 +228,14 @@ def retain_training_state_checkpoints(
     )
     candidates: dict[Path, int] = {}
     if checkpoint_base.parent.is_dir():
-        for path in checkpoint_base.parent.iterdir():
-            if path.is_file():
-                match = numbered_pattern.fullmatch(path.name)
-                if match:
-                    candidates[path] = int(match.group(1))
+        try:
+            for path in checkpoint_base.parent.iterdir():
+                if path.is_file():
+                    match = numbered_pattern.fullmatch(path.name)
+                    if match:
+                        candidates[path] = int(match.group(1))
+        except OSError as exc:
+            return {"retained": 0, "removed": [], "errors": [f"scan:{type(exc).__name__}:{exc}"]}
 
     # Include a renamed, unnumbered resume file as the seed of its new series.
     if selected_checkpoint is not None and selected_checkpoint.is_file():
@@ -222,10 +246,15 @@ def retain_training_state_checkpoints(
         if match:
             candidates[newly_saved] = int(match.group(1))
 
-    ordered = sorted(
-        candidates.items(),
-        key=lambda item: (item[1], item[0].stat().st_mtime_ns, item[0].name),
-    )
+    def checkpoint_sort_key(item):
+        path, index = item
+        try:
+            modified = path.stat().st_mtime_ns
+        except OSError:
+            modified = 0
+        return index, modified, path.name
+
+    ordered = sorted(candidates.items(), key=checkpoint_sort_key)
     keep_paths = {path for path, _ in ordered[-keep_last:]}
     if newly_saved is not None and newly_saved.is_file() and newly_saved not in keep_paths:
         keep_paths.add(newly_saved)
@@ -425,7 +454,10 @@ def main() -> None:
     }
     adapter_base = snapshot_base_path(args.adapter)
     checkpoint_base = snapshot_base_path(args.checkpoint)
-    next_snapshot_index = next_available_snapshot_index(adapter_base, checkpoint_base, 1)
+    next_snapshot_index = max(
+        next_available_snapshot_index(adapter_base, checkpoint_base, 1),
+        highest_existing_snapshot_index(adapter_base, checkpoint_base) + 1,
+    )
     last_checkpoint_path = None
     last_adapter_path = None
     resume_checkpoint_seed_index = None
