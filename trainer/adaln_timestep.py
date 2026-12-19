@@ -66,45 +66,45 @@ def compute_video_adaln(gguf_path: str | Path, sigma: float, *,
     target = torch.device(device)
     if not 0.0 <= float(sigma) <= 1.0:
         raise ValueError("sigma_must_be_between_zero_and_one")
-    with GGUFReader(str(gguf_path), "r") as reader:
-        config = _read_config(reader)
-        scale = float(config.get("timestep_scale_multiplier", 1000.0))
-        if not math.isfinite(scale) or scale <= 0:
-            raise RuntimeError("invalid_timestep_scale_multiplier")
-        tensors = {str(t.name): t for t in reader.tensors}
-        prefix = "adaln_single"
-        expected = {
-            "linear_1.weight": (4096, 256), "linear_1.bias": (4096,),
-            "linear_2.weight": (4096, 4096), "linear_2.bias": (4096,),
-            "linear.weight": (9 * 4096, 4096), "linear.bias": (9 * 4096,),
-        }
-        for suffix, shape in expected.items():
-            name = f"{prefix}.emb.timestep_embedder.{suffix}" if suffix.startswith("linear_") else f"{prefix}.{suffix}"
-            if name not in tensors:
-                raise RuntimeError("missing_adaln_tensor:" + name)
-            if _shape(tensors[name]) != shape:
-                raise RuntimeError(f"adaln_tensor_shape_mismatch:{name}:{_shape(tensors[name])}")
+    reader = GGUFReader(str(gguf_path), "r")
+    config = _read_config(reader)
+    scale = float(config.get("timestep_scale_multiplier", 1000.0))
+    if not math.isfinite(scale) or scale <= 0:
+        raise RuntimeError("invalid_timestep_scale_multiplier")
+    tensors = {str(t.name): t for t in reader.tensors}
+    prefix = "adaln_single"
+    expected = {
+        "linear_1.weight": (4096, 256), "linear_1.bias": (4096,),
+        "linear_2.weight": (4096, 4096), "linear_2.bias": (4096,),
+        "linear.weight": (9 * 4096, 4096), "linear.bias": (9 * 4096,),
+    }
+    for suffix, shape in expected.items():
+        name = f"{prefix}.emb.timestep_embedder.{suffix}" if suffix.startswith("linear_") else f"{prefix}.{suffix}"
+        if name not in tensors:
+            raise RuntimeError("missing_adaln_tensor:" + name)
+        if _shape(tensors[name]) != shape:
+            raise RuntimeError(f"adaln_tensor_shape_mismatch:{name}:{_shape(tensors[name])}")
 
-        timestep = float(sigma) * scale
-        embedded = sinusoidal_timestep(timestep, device=target, dtype=compute_dtype)
-        hidden = F.silu(_linear(tensors, prefix, "linear_1", embedded, target, compute_dtype))
-        del embedded
-        hidden2 = F.silu(_linear(tensors, prefix, "linear_2", hidden, target, compute_dtype))
-        del hidden
-        modulation = _linear(tensors, prefix, "linear", hidden2, target, compute_dtype)
-        del hidden2
-        if tuple(modulation.shape) != (1, 9 * 4096):
-            raise RuntimeError("adaln_modulation_shape_invalid")
-        modulation = modulation.reshape(1, 1, 9, 4096)
+    timestep = float(sigma) * scale
+    embedded = sinusoidal_timestep(timestep, device=target, dtype=compute_dtype)
+    hidden = F.silu(_linear(tensors, prefix, "linear_1", embedded, target, compute_dtype))
+    del embedded
+    hidden2 = F.silu(_linear(tensors, prefix, "linear_2", hidden, target, compute_dtype))
+    del hidden
+    modulation = _linear(tensors, prefix, "linear", hidden2, target, compute_dtype)
+    del hidden2
+    if tuple(modulation.shape) != (1, 9 * 4096):
+        raise RuntimeError("adaln_modulation_shape_invalid")
+    modulation = modulation.reshape(1, 1, 9, 4096)
 
-        # The output head uses the same sinusoidal -> linear_1 -> SiLU -> linear_2
-        # embedding, but does not apply the extra SiLU used before the 9-way projection.
-        embedded_out = sinusoidal_timestep(timestep, device=target, dtype=compute_dtype)
-        out_hidden = F.silu(_linear(tensors, prefix, "linear_1", embedded_out, target, compute_dtype))
-        del embedded_out
-        output_embedding = _linear(tensors, prefix, "linear_2", out_hidden, target, compute_dtype)
-        del out_hidden
-        output_embedding = output_embedding[:, None, :]
+    # The output head uses the same sinusoidal -> linear_1 -> SiLU -> linear_2
+    # embedding, but does not apply the extra SiLU used before the 9-way projection.
+    embedded_out = sinusoidal_timestep(timestep, device=target, dtype=compute_dtype)
+    out_hidden = F.silu(_linear(tensors, prefix, "linear_1", embedded_out, target, compute_dtype))
+    del embedded_out
+    output_embedding = _linear(tensors, prefix, "linear_2", out_hidden, target, compute_dtype)
+    del out_hidden
+    output_embedding = output_embedding[:, None, :]
 
     if (not bool(torch.isfinite(modulation).all().item())
             or not bool(torch.isfinite(output_embedding).all().item())):
