@@ -67,7 +67,7 @@ You can also launch the beta dark-mode desktop interface from the repository roo
 python beta_train_gui.py
 ```
 
-Select the dataset, training settings and checkpoint in the interface. Enable **Resume from selected checkpoint** to resume from the exact checkpoint path shown. The GUI displays per-block forward/backward progress, current image, loss, checkpoint events and RAM/VRAM usage. It launches the existing CLI trainer as a separate process; command-line training remains supported.
+Select the dataset, set any positive **Total epochs** value, choose the exact checkpoint path, and enter an adapter filename/prefix such as `training_runs/adapters/feet_lora.safetensors`. The trainer generates numbered snapshots (`feet_lora_001.safetensors`, etc.) paired with numbered checkpoints. Enable **Resume from exact checkpoint path** to resume from that file. On resume, the epoch field is the final target epoch, not an additional-epochs count. The GUI displays per-block forward/backward progress, current image, loss, checkpoint events and RAM/VRAM usage. It launches the existing CLI trainer as a separate process; command-line training remains supported.
 
 
 
