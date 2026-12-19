@@ -43,6 +43,9 @@ def run_still_image_training_step(
     block_ids: Iterable[int] | None = None,
     noise: torch.Tensor | None = None,
     progress_callback: Callable | None = None,
+    zero_grad: bool = True,
+    optimizer_step: bool = True,
+    loss_scale: float = 1.0,
 ) -> ImageTrainingStepResult:
     """Train video-side LoRA from one cached still-image latent.
 
@@ -52,6 +55,8 @@ def run_still_image_training_step(
     exact sampled sigma using the real GGUF tensors. Audio is intentionally absent.
     """
     target = torch.device(device)
+    if not torch.isfinite(torch.tensor(float(loss_scale))) or float(loss_scale) <= 0.0:
+        raise ValueError("loss_scale_must_be_finite_and_positive")
     if target.type != "cuda":
         raise ValueError("training_step_requires_cuda_device")
     if image_latent.shape[0] != 1:
@@ -90,7 +95,8 @@ def run_still_image_training_step(
     if progress_callback is not None:
         progress_callback("patchify_complete", token_count=int(hidden.shape[1]),
                           weight=patch_metadata["weight_name"])
-    optimizer.zero_grad(set_to_none=True)
+    if zero_grad:
+        optimizer.zero_grad(set_to_none=True)
 
     started = time.perf_counter()
     prediction_hidden = bank(
@@ -104,12 +110,14 @@ def run_still_image_training_step(
 
     backward_started = time.perf_counter()
     bank.begin_backward_recompute()
-    loss.backward()
+    (loss * float(loss_scale)).backward()
     backward_seconds = time.perf_counter() - backward_started
 
-    optimizer_started = time.perf_counter()
-    optimizer.step()
-    optimizer_seconds = time.perf_counter() - optimizer_started
+    optimizer_seconds = 0.0
+    if optimizer_step:
+        optimizer_started = time.perf_counter()
+        optimizer.step()
+        optimizer_seconds = time.perf_counter() - optimizer_started
 
     return ImageTrainingStepResult(
         loss=float(loss.detach().item()),
