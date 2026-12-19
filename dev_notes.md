@@ -216,3 +216,20 @@ The user ran `python scripts/validate_image_training_step.py` on the GTX 1650 af
 This closes the integrated real-AdaLN training-step hardware validation, but it is only a one-block/two-token smoke-scale test. It does not validate real cached VAE latents, real Gemma/connector/caption-projection text conditioning, full 48-block execution, realistic image token counts, or dataset training.
 
 **Next task from TODO:** hardware-validate a real cached image-VAE latent through `scripts/validate_single_image_patchify.py` (the trainer consumes cached CPU FP32 latents; do not implement or add a VAE). Then integrate and validate the cached Gemma → embeddings connector → caption projection path, ensuring the exact `[B,K,4096]` context supplied to video cross-attention. Keep the training loss display requirement documented for the eventual CLI training loop; do not add it to this validation runner.
+
+
+
+## Real image latent exporter — implementation — 2026-12-19
+
+Added `scripts/export_image_latents.py` in the trainer repository. This is deliberately a bridge to the existing read-only `lite_video` checkout, not a copied or new VAE implementation. It reuses `engine.i2v_preprocess.preprocess_reference_image`, `VAE.standalone_video_vae.runtime.StandaloneVideoVAE`, and the existing `management.settings.VIDEO_VAE` checkpoint setting. The default inference checkout is `C:\\Users\\User\\PycharmProjects\\pythonProject`; override with `--inference-root` if that checkout lives elsewhere. The VAE checkpoint can be overridden with `--vae`.
+
+The exporter accepts one source image and target dimensions (default 256×256; both dimensions must be multiples of 32), applies the same Scalerack cover-resize/center-crop path as inference, encodes with the existing Video VAE, and writes a raw tensor `.pt` that the trainer's existing `torch.load(..., weights_only=True)` readers can load. It enforces CPU FP32, finite values, and exact `[1,128,1,H/32,W/32]` shape, verifies the saved file by loading it back, and writes a neighboring JSON metadata file. Default output is `cached_latents/<source-stem>.pt` in the trainer repository. No hardware execution has been claimed yet.
+
+**Next hardware commands (run from the trainer repo root after pulling):**
+
+```powershell
+python scripts/export_image_latents.py --image "FULL_PATH_TO_ONE_REAL_TRAINING_IMAGE"
+python scripts/validate_single_image_patchify.py --latent "cached_latents\\IMAGE_STEM.pt" --width 256 --height 256
+```
+
+Replace the image path and `IMAGE_STEM` with the actual source image filename. Keep width/height identical between export and validation. The first command creates the `.pt`; the second consumes that exact artifact. If the inference checkout is not at the documented default, add `--inference-root "FULL_PATH_TO_LITE_VIDEO_CHECKOUT"` to the exporter command. If the image is not intended to be 256×256, pass the same explicit `--width` and `--height` to both commands.
