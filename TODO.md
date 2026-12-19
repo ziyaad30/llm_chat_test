@@ -225,3 +225,9 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [ ] Install Flask in the active Windows environment and launch `python web_train_app.py`; verify the page loads and the UI remains uncluttered at the user's desktop resolution.
 - [ ] Run a deliberate preprocessing validation failure (e.g. a missing caption) and verify the browser displays the actual structured error and remains in Failed state.
 - [ ] Verify training start/stop, live progress and memory metrics in the browser; no hardware/runtime validation is claimed by this source change.
+
+
+## Flask live loss chart — implementation
+- [x] Add a `/api/loss-history` endpoint that reads the configured Loss CSV and returns the latest 500 valid samples.
+- [x] Add a responsive live chart to the web UI showing per-image loss and the rolling average over 10 samples; refresh it while training and load existing CSV history on page open.
+- [ ] Verify chart rendering and live CSV refresh in the user's Windows browser during a real training run.
