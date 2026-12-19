@@ -191,3 +191,10 @@ Implemented independently in `trainer/adaln_timestep.py`. The focused real-GGUF 
 ## Future training loss display requirement
 
 When the actual dataset/training loop is implemented, it must display training loss live in the console like a conventional trainer: show the current step and current loss as training progresses, plus a rolling/averaged loss to make the trend readable. Record loss history to a log/CSV for later inspection. Keep this as CLI progress reporting; this engine repository must remain free of Flask, Gradio or browser UI. Do not add a decorative loss display to the current one-step validation runner unless needed for its diagnostics.
+
+
+## AdaLN tensor-name lookup correction — 2026-12-19
+
+The first user hardware run of `scripts/validate_real_adaln_timestep.py` stopped before computation with `missing_adaln_tensor:adaln_single.emb.timestep_embedder.linear.weight`. Inspection against the read-only inference implementation identified a trainer helper bug: the shared linear loader was incorrectly placing the final projection under `emb.timestep_embedder`. The checkpoint and inference reference name that final projection `adaln_single.linear.weight` / `adaln_single.linear.bias`; only `linear_1` and `linear_2` belong under `adaln_single.emb.timestep_embedder`. Corrected `trainer/adaln_timestep.py` accordingly. The focused AdaLN hardware validation remains pending; do not proceed to wiring AdaLN into the training step or Gemma conditioning until it passes.
+
+**Next command after pulling the trainer branch:** `python scripts/validate_real_adaln_timestep.py`.
