@@ -58,3 +58,12 @@ The user supplied a successful GTX 1650 result for `scripts/validate_video_self_
 ## Audio is inference-only for this trainer
 
 Do not implement or train audio LoRA parameters. The training target is video-side LoRA only. Keep audio transformer details as reference documentation in `AUDIO_ARCHITECTURE_NOTES.md`; audio weights stay frozen and any required audio processing exists only to preserve the model's conditioning/forward contract. Do not add audio optimizer state, audio-specific trainable modules, or audio training integration tests. Continue with the video training path and only include frozen audio operations when a paired-block dependency requires them.
+
+
+## Audio architecture validation (reference only)
+
+The user supplied a successful run of the temporary audio self-attention diagnostic: exact dense-reference parity, all LoRA A/B factors updated in three optimizer steps, peak RSS 1,363,779,584 bytes, peak CUDA allocation 44,436,480 bytes, elapsed 2.688 seconds. This is recorded only as architecture/numerical reference. Audio LoRA code and its training runner were removed; audio remains outside training scope.
+
+## Video text cross-attention implementation
+
+`trainer/video_cross_attention.py` and `scripts/validate_video_text_cross_attention.py` implement the next video-only milestone. The module uses block `attn2` q from video hidden states, k/v from text context, checkpoint Q/K RMS weights, 32 × 128 SDPA, optional scalar-per-head gate, and no RoPE. Caller-supplied query modulation and prompt K/V modulation, plus the gated residual, remain for subsequent block-prefix integration. The runner compares against a dense reference, checks gradients through video and context inputs, checks all LoRA factors and emits memory/timing JSON. Hardware validation is pending.
