@@ -249,3 +249,8 @@ This is a code correction only; it has not yet been hardware-run. After pulling 
 - Updated `scripts/export_image_latents.py` to check the conventional local clone path `C:\\Users\\User\\PycharmProjects\\lite_video` before the other fallback directories. The inference repo remains a read-only dependency; no VAE implementation is copied into the trainer.
 - The local path must be the root of the checked-out `lite_video` repository (the directory that directly contains `engine`, `VAE`, and `management`). A GitHub URL itself cannot be used as `sys.path`.
 - This path-discovery change is committed, but the exporter has not yet been hardware-run on the user's machine.
+
+
+## Vendored lite_video image-VAE source — 2026-12-19
+
+The trainer repository now contains the required source implementation copied from `ziyaad30/lite_video`, branch `standalone_sulphur2-dev`, under `inference/lite_video/`. The copied files include `engine/i2v_preprocess.py`, the complete `VAE/standalone_video_vae/` Python implementation and license, and `management/settings.py` plus package initializers. `scripts/export_image_latents.py` imports only from `inference.lite_video.*`; it no longer searches for or imports a separate checkout, and `--inference-root` has been removed. The preprocessing implementation depends on `scalerack>=0.3.1`, now listed in trainer `requirements.txt`. Model checkpoint files are not copied into Git; `VIDEO_VAE` continues to resolve to the configured local model directory. This source copy has been committed but has not yet been executed on the user's Windows/GPU environment.
