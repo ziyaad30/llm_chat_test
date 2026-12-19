@@ -501,3 +501,17 @@ Implemented on `trainer/video_streaming.py` and `trainer/image_training_step.py`
 - The Tkinter event log identifies this event as “Working-set trim before backward”.
 
 The trim does not delete live autograd tensors or release their ownership; Windows may page out resident pages and fault them back in when backward needs them. The expected benefit is a lower resident working set at the transition, with possible extra page-fault cost. Windows/CUDA runtime validation and backward timing comparison remain pending.
+
+
+## Tkinter preprocessing failure reporting — 2026-12-19
+
+Source review found that the CLI preprocessor already emitted a structured JSON error for validation failures such as a missing same-stem caption file. The GUI appended that JSON to its output log and briefly set the status to Failed, but it never displayed a dialog. When the process-exit event arrived, it overwrote the failure status with a generic exit-code label. This made a real validation error easy to miss.
+
+Updated `beta_train_gui.py`:
+- Store the structured error payload received from the preprocessor.
+- Translate common dataset validation errors into readable messages; a missing caption now displays **Missing caption file:** followed by the exact expected path.
+- On a nonzero process exit, show a native Tkinter error dialog with the structured error. If no structured error was emitted, include the final subprocess output lines as a fallback.
+- Keep the status at **Failed — see error details** rather than replacing it with a generic exit code.
+- Track the subprocess object in the reader thread directly and distinguish a user-requested stop from an unexpected failure.
+
+No preprocessing, cache, VAE, Gemma, or training logic was changed. Source-level checks confirmed the new error storage, readable missing-caption message, and failure dialog. Runtime validation in the user's Windows Tkinter environment remains pending; test by temporarily removing one image's matching caption file, run preprocessing, confirm the dialog names that exact caption path, then restore the file.
