@@ -61,11 +61,11 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Implement the frozen real-GGUF video `adaln_single` timestep embedder and distinct output timestep-embedding path in `trainer/adaln_timestep.py`.
 - [x] Hardware-validate `scripts/validate_real_adaln_timestep.py` on the GTX 1650: exact parity (0.0 max error) against the independent inference-formula reference; finite `[1,1,9,4096]` / `[1,1,4096]` outputs; peak VRAM 311,795,712 bytes.
 - [x] Wire validated real AdaLN outputs into `run_still_image_training_step`, generated from the exact sampled sigma.
-- [ ] Hardware-validate the integrated real-AdaLN training step with `scripts/validate_image_training_step.py`; Gemma text context remains synthetic/cached-input.
+- [ ] Hardware-validate the integrated real-AdaLN training step with `scripts/validate_image_training_step.py`; the first run exposed inference-mode AdaLN outputs crossing into autograd, now fixed at the training-step boundary. Gemma text context remains synthetic/cached-input.
 - [ ] Add trainer-style live loss reporting to the eventual training loop: display the current step and loss during training, with a rolling/averaged loss so progress is readable; persist loss history for later review. This is a CLI training-progress requirement, not a web UI.
 - [ ] Integrate the cached Gemma → embeddings connector → caption projection path and verify exact `[B,K,4096]` context parity.
 - [ ] Add gradient accumulation and dataset batching after the single-step path is hardware-validated.
-- [x] Hardware-validate finite loss and repeatable LoRA updates through `scripts/validate_image_training_step.py` on the GTX 1650: two optimizer steps, finite loss/gradients, and all 24/24 LoRA parameter tensors updated. The run used a two-token synthetic latent, synthetic text context and zero timestep modulation; real AdaLN and Gemma conditioning remain pending.
+- [x] Earlier baseline: hardware-validate finite loss and repeatable LoRA updates with synthetic zero timestep modulation (two optimizer steps; all 24/24 LoRA tensors updated). This does not count as validation of the newly integrated real-AdaLN path.
 - [ ] Save adapters in the format consumed by the existing inference runtime.
 - [ ] Verify a trained adapter using the independent inference implementation.
 
