@@ -275,6 +275,43 @@ def retain_training_state_checkpoints(
     return {"retained": len(keep_paths), "removed": removed, "errors": errors}
 
 
+def retain_adapter_snapshots(adapter_base: Path, keep_last: int, *, newly_saved: Path | None = None) -> dict:
+    """Retain the newest numbered inference adapters for this adapter prefix."""
+    import re
+    keep_last = int(keep_last)
+    if keep_last < 1:
+        raise ValueError("keep_last_adapters_must_be_at_least_one")
+    if adapter_base.suffix.lower() != ".safetensors":
+        return {"retained": 0, "removed": [], "errors": []}
+    pattern = re.compile(rf"^{re.escape(adapter_base.stem)}_(\d{{3,}}){re.escape(adapter_base.suffix)}$", re.IGNORECASE)
+    candidates = {}
+    if adapter_base.parent.is_dir():
+        try:
+            for path in adapter_base.parent.iterdir():
+                if path.is_file():
+                    match = pattern.fullmatch(path.name)
+                    if match:
+                        candidates[path] = int(match.group(1))
+        except OSError as exc:
+            return {"retained": 0, "removed": [], "errors": [f"scan:{type(exc).__name__}:{exc}"]}
+    if newly_saved is not None and newly_saved.is_file():
+        match = pattern.fullmatch(newly_saved.name)
+        if match:
+            candidates[newly_saved] = int(match.group(1))
+    ordered = sorted(candidates.items(), key=lambda item: (item[1], item[0].name))
+    keep_paths = {path for path, _ in ordered[-keep_last:]}
+    removed, errors = [], []
+    for path, _ in ordered:
+        if path in keep_paths:
+            continue
+        try:
+            path.unlink()
+            removed.append(str(path))
+        except OSError as exc:
+            errors.append(f"{path.name}:{type(exc).__name__}:{exc}")
+    return {"retained": len(keep_paths), "removed": removed, "errors": errors}
+
+
 def save_training_checkpoint(path: Path, *, bank, optimizer, epoch: int,
                             next_group_index: int, order: list[int] | None,
                             optimizer_updates: int, micro_steps: int,
@@ -376,6 +413,8 @@ def main() -> None:
         raise ValueError("epochs_and_gradient_accumulation_must_be_positive_limit_nonnegative")
     if args.keep_last_states < 1:
         raise ValueError("keep_last_training_states_must_be_at_least_one")
+    if args.keep_last_adapters < 1:
+        raise ValueError("keep_last_inference_adapters_must_be_at_least_one")
     if args.width < 32 or args.height < 32 or args.width % 32 or args.height % 32:
         raise ValueError("width_and_height_must_be_positive_multiples_of_32")
 
@@ -590,6 +629,16 @@ def main() -> None:
                     adapter_path, bank=bank, rank=args.rank, alpha=float(args.rank),
                 )
                 last_adapter_path = adapter_path
+                adapter_retention = retain_adapter_snapshots(
+                    adapter_base, args.keep_last_adapters, newly_saved=adapter_path,
+                )
+                print(json.dumps({
+                    "event": "block_progress", "stage": "adapter_retention",
+                    "keep_last_adapters": args.keep_last_adapters,
+                    "retained_adapters": adapter_retention["retained"],
+                    "removed_adapters": [Path(value).name for value in adapter_retention["removed"]],
+                    "retention_errors": adapter_retention["errors"],
+                }, separators=(",", ":")), flush=True)
                 save_training_checkpoint(
                     checkpoint_path, bank=bank, optimizer=optimizer,
                     epoch=next_epoch, next_group_index=next_group_index,
@@ -643,6 +692,7 @@ def main() -> None:
         "working_set_trim_interval": args.trim_interval,
         "working_set_trim_events": bank.trim_events,
         "keep_last_training_states": args.keep_last_states,
+        "keep_last_inference_adapters": args.keep_last_adapters,
         "peak_vram_allocated_bytes": int(torch.cuda.max_memory_allocated(device)),
         "peak_vram_reserved_bytes": int(torch.cuda.max_memory_reserved(device)),
         "ram_rss_bytes": int(psutil.Process(os.getpid()).memory_info().rss),
