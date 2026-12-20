@@ -254,3 +254,9 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 ## Flask Run metrics — Batch-1 equivalent
 - [x] Replace the redundant Process ID card in Run metrics with **Batch-1 equivalent**, displaying the cumulative `micro_step` count (one processed image microstep equals one batch-size-1 equivalent step). Process ID remains in Live activity.
 - [ ] Verify the metric updates during a Windows browser training run and resumes from the restored microstep counter.
+
+## Inference adapter snapshot retention
+- [x] Add independent numbered .safetensors retention to the dataset trainer; default is 10 newest adapters.
+- [x] Expose Keep last N inference adapters in the Flask training UI, independently from the existing 3-state .pt retention.
+- [x] Run adapter cleanup only after a successful adapter export; match only the configured adapter prefix and numeric snapshot suffix.
+- [ ] Validate adapter retention ordering, custom limits, and isolation from unrelated files on Windows.
