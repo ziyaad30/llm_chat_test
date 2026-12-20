@@ -599,3 +599,9 @@ The previous Modal configuration used only the eight attention q/k/v/output proj
 ## Flask Run metrics — Batch-1 equivalent — 2026-12-20
 
 Updated `web_train_app.py` on `trainer-dev`: the Run metrics card now displays **Batch-1 equivalent** instead of Process ID. Its value is the trainer's cumulative `micro_step` counter, formatted with thousands separators. Each microstep processes one image, so this is the number of batch-size-1 equivalent image steps completed; it is not the optimizer-update count. The process ID remains available in the Live activity metadata. This is a display-only change: training, gradient accumulation, optimizer updates and checkpoint state are unchanged. Browser/runtime verification remains pending.
+
+## Flask inference-adapter retention — 2026-12-20
+
+The later Flask implementation documented in TODO.md supersedes the earlier No web application scope statement above for the active trainer-dev branch. web_train_app.py is the primary local web interface; beta_train_gui.py remains the desktop fallback.
+
+The trainer independently retains the newest numbered inference .safetensors snapshots. The default is 10, configurable through the Flask Training tab Advanced settings and the CLI --keep-last-adapters option. Existing resume-state .pt retention remains independently configurable and defaults to 3. Adapter cleanup matches only the configured adapter filename prefix and numbered suffix and runs only after successful export. The two file series are never cross-deleted. Windows runtime validation remains pending.
