@@ -594,3 +594,8 @@ The previous Modal configuration used only the eight attention q/k/v/output proj
 - The repository's recorded full video-side block hardware validation reports exact dense-reference output parity, finite input gradients, and nonzero updates to all 24 LoRA A/B factor tensors across attention, gates and FFN for the tested block.
 - This validates the tested block implementation and its gradients. It does not by itself prove every aspect of the full training objective, full 48-block optimizer run, or inference-loader compatibility. Keep those as separate validation claims.
 - Do not describe the four extra groups as a bug merely because the Modal config omits them. Conversely, do not describe the local and Modal adapters as equivalent: target scope and parameter precision differ.
+
+
+## Flask Run metrics — Batch-1 equivalent — 2026-12-20
+
+Updated `web_train_app.py` on `trainer-dev`: the Run metrics card now displays **Batch-1 equivalent** instead of Process ID. Its value is the trainer's cumulative `micro_step` counter, formatted with thousands separators. Each microstep processes one image, so this is the number of batch-size-1 equivalent image steps completed; it is not the optimizer-update count. The process ID remains available in the Live activity metadata. This is a display-only change: training, gradient accumulation, optimizer updates and checkpoint state are unchanged. Browser/runtime verification remains pending.
