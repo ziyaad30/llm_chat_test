@@ -400,6 +400,8 @@ def main() -> None:
                         help="Snapshot filename/prefix; with --resume, select the exact checkpoint file.")
     parser.add_argument("--keep-last-states", type=int, default=3,
                         help="Number of newest resume-state .pt checkpoints to retain (default: 3).")
+    parser.add_argument("--keep-last-adapters", type=int, default=10,
+                        help="Number of newest inference .safetensors adapters to retain (default: 10).")
     parser.add_argument("--adapter", type=Path,
                         default=ROOT / "training_runs" / "adapters" / "adapter_001.safetensors",
                         help="Adapter snapshot filename/prefix; paired checkpoint uses the same index.")
