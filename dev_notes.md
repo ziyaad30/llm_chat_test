@@ -561,3 +561,36 @@ Renamed-checkpoint handling: if the user resumes from an unnumbered renamed file
 Retention is called only after a successful atomic checkpoint save. A save failure therefore cannot trigger deletion. Individual deletion errors are reported in a machine-readable retention event and do not abort training. The progress parser treats both `working_set_trim` and the retention bookkeeping event as activity-only, so neither resets the live training progress.
 
 No optimizer, gradient, LoRA, checkpoint payload, training order, trim implementation, or seven-block trim cadence was changed. Source-level verification is complete; Windows/CUDA runtime validation of retention ordering, renamed-checkpoint resume, and browser progress continuity remains pending.
+
+## LoRA precision and target-module scope — verified 2026-12-20
+
+This section records the intended local adapter design so future reviews do not mistake differences from the earlier Modal configuration for accidental implementation errors.
+
+### FP32 adapter masters
+
+- `StreamingVideoLoRABank` creates persistent CPU master parameters by cloning the LoRA parameters from each reconstructed block.
+- The LoRA A/B layers are explicitly FP32; the frozen GGUF base remains quantized/mmap-backed, and the active CUDA compute path uses the configured compute dtype (FP16 in the user's GTX 1650 setup).
+- FP32 LoRA masters and optimizer state are intentional for this CPU-master streaming architecture. They are not a requirement imposed by the GPU itself, nor do they imply that the base model is trained in FP32.
+- Do not change adapter-master precision merely to match Modal's BF16 setting or reduce adapter file size. Any precision change requires a controlled numerical and memory comparison.
+
+### Local video LoRA target groups
+
+The local video block currently adapts 12 projection groups per block:
+
+1. Self-attention: `attn1.to_q`, `attn1.to_k`, `attn1.to_v`, `attn1.to_out.0`.
+2. Text cross-attention: `attn2.to_q`, `attn2.to_k`, `attn2.to_v`, `attn2.to_out.0`.
+3. Self-attention gate logits: `attn1.to_gate_logits` (internally named `to_gate`).
+4. Text cross-attention gate logits: `attn2.to_gate_logits` (internally named `to_gate`).
+5. Video feed-forward input: `ff.net.0.proj` (internally `proj_in`).
+6. Video feed-forward output: `ff.net.2` (internally `proj_out`).
+
+The eight attention projections plus two gate projections plus two FFN projections are intentional. They are valid LTX video-transformer components, not arbitrary or misspelled targets. The local gate operation applies `2 * sigmoid(gate_logits)` per attention head. The video FFN applies the checkpoint's `ff.net.0.proj`, tanh-approximate GELU, then `ff.net.2`, with the block's FFN AdaLN and gated residual.
+
+The previous Modal configuration used only the eight attention q/k/v/output projections. Therefore the local adapter is deliberately broader and is not architecture-equivalent to that Modal adapter. Additional gate/FFN capacity may help the target concept, but whether it improves feet anatomy or affects general appearance/realism must be judged from controlled Sulphur 2 T2V inference; do not claim that broader targeting is inherently better or worse.
+
+### Evidence and validation boundary
+
+- Source inspection on 2026-12-20 covered `trainer/video_streaming.py`, `trainer/video_attention.py`, `trainer/video_feed_forward.py`, `trainer/video_transformer_block.py`, `trainer/linear.py`, and the adapter export mapping in `scripts/train_image_dataset.py`.
+- The repository's recorded full video-side block hardware validation reports exact dense-reference output parity, finite input gradients, and nonzero updates to all 24 LoRA A/B factor tensors across attention, gates and FFN for the tested block.
+- This validates the tested block implementation and its gradients. It does not by itself prove every aspect of the full training objective, full 48-block optimizer run, or inference-loader compatibility. Keep those as separate validation claims.
+- Do not describe the four extra groups as a bug merely because the Modal config omits them. Conversely, do not describe the local and Modal adapters as equivalent: target scope and parameter precision differ.
