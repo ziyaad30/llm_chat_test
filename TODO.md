@@ -249,3 +249,8 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Delete only matching resume-state `.pt` files in that checkpoint series; never touch inference adapter `.safetensors` snapshots or unrelated `.pt` files.
 - [x] Run retention only after `torch.save` and atomic `os.replace` complete successfully; a failed save cannot trigger cleanup.
 - [ ] Validate retention ordering, renamed-checkpoint resume, and custom limits on Windows; confirm the default retains three states.
+
+
+## Flask Run metrics — Batch-1 equivalent
+- [x] Replace the redundant Process ID card in Run metrics with **Batch-1 equivalent**, displaying the cumulative `micro_step` count (one processed image microstep equals one batch-size-1 equivalent step). Process ID remains in Live activity.
+- [ ] Verify the metric updates during a Windows browser training run and resumes from the restored microstep counter.
