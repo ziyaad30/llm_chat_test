@@ -15,7 +15,7 @@ app=Flask(__name__)
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 LOCK=threading.RLock(); LIMIT=450
 def defaults():
- return {"dataset":"","checkpoint":str(CHECKPOINTS/"training_state_001.pt"),"adapter":str(ADAPTERS/"adapter_001.safetensors"),"loss_log":str(RUNS/"loss_history.csv"),"epochs":5,"accumulation":2,"limit":20,"width":768,"height":768,"rank":2,"lr":0.0001,"trim_interval":7,"seed":1234,"keep_last_states":3,"resume":False,"pre_dataset":str(Path(r"C:\Users\User\PycharmProjects\anotherVideo\captioned_feet")),"latents":str(ROOT/"cached_latents"),"conditioning":str(ROOT/"cached_conditioning"),"vae":str(VIDEO_VAE),"gemma":str(GEMMA_GGUF),"projection":str(CONNECTOR_PROJECTION),"gguf":str(LTX_GGUF),"pre_width":768,"pre_height":768,"pre_limit":0,"gpu_layers":GEMMA_N_GPU_LAYERS,"force":False}
+ return {"dataset":"","checkpoint":str(CHECKPOINTS/"training_state_001.pt"),"adapter":str(ADAPTERS/"adapter_001.safetensors"),"loss_log":str(RUNS/"loss_history.csv"),"epochs":5,"accumulation":2,"limit":20,"width":768,"height":768,"rank":2,"lr":0.0001,"trim_interval":7,"seed":1234,"keep_last_states":3,"keep_last_adapters":10,"resume":False,"pre_dataset":str(Path(r"C:\Users\User\PycharmProjects\anotherVideo\captioned_feet")),"latents":str(ROOT/"cached_latents"),"conditioning":str(ROOT/"cached_conditioning"),"vae":str(VIDEO_VAE),"gemma":str(GEMMA_GGUF),"projection":str(CONNECTOR_PROJECTION),"gguf":str(LTX_GGUF),"pre_width":768,"pre_height":768,"pre_limit":0,"gpu_layers":GEMMA_N_GPU_LAYERS,"force":False}
 def settings_file():
  base=Path(os.environ.get("APPDATA",Path.home()/ "AppData"/"Roaming")) if os.name=="nt" else Path(os.environ.get("XDG_CONFIG_HOME",Path.home()/".config"))
  return base/"SulphurLoRATrainer"/"web_settings.json"
@@ -39,11 +39,11 @@ def dims(w,h):
 def training_command(d):
  ds=Path(str(d["dataset"]).strip()).expanduser()
  if not ds.is_dir(): raise ValueError("Select an existing training dataset folder.")
- epochs=int(d["epochs"]); accum=int(d["accumulation"]); limit=int(d["limit"]); w=int(d["width"]); h=int(d["height"]); rank=int(d["rank"]); trim=int(d["trim_interval"]); seed=int(d["seed"]); lr=float(d["lr"]); keep_last=int(d["keep_last_states"])
+ epochs=int(d["epochs"]); accum=int(d["accumulation"]); limit=int(d["limit"]); w=int(d["width"]); h=int(d["height"]); rank=int(d["rank"]); trim=int(d["trim_interval"]); seed=int(d["seed"]); lr=float(d["lr"]); keep_last=int(d["keep_last_states"]); keep_adapters=int(d["keep_last_adapters"])
  dims(w,h)
- if epochs<1 or accum<1 or limit<0 or rank<1 or trim<1 or keep_last<1 or lr<=0: raise ValueError("Epochs, accumulation, rank, trim interval, keep-last count and learning rate must be positive; image limit cannot be negative.")
+ if epochs<1 or accum<1 or limit<0 or rank<1 or trim<1 or keep_last<1 or keep_adapters<1 or lr<=0: raise ValueError("Epochs, accumulation, rank, trim interval, keep-last count and learning rate must be positive; image limit cannot be negative.")
  ck=Path(str(d["checkpoint"]).strip()).expanduser(); ad=Path(str(d["adapter"]).strip()).expanduser(); loss=Path(str(d["loss_log"]).strip()).expanduser()
- cmd=[sys.executable,str(TRAINER),"--dataset-root",str(ds),"--epochs",str(epochs),"--gradient-accumulation",str(accum),"--limit",str(limit),"--width",str(w),"--height",str(h),"--rank",str(rank),"--lr",str(lr),"--trim-interval",str(trim),"--seed",str(seed),"--keep-last-states",str(keep_last),"--checkpoint",str(ck),"--adapter",str(ad),"--loss-log",str(loss)]
+ cmd=[sys.executable,str(TRAINER),"--dataset-root",str(ds),"--epochs",str(epochs),"--gradient-accumulation",str(accum),"--limit",str(limit),"--width",str(w),"--height",str(h),"--rank",str(rank),"--lr",str(lr),"--trim-interval",str(trim),"--seed",str(seed),"--keep-last-states",str(keep_last),"--keep-last-adapters",str(keep_adapters),"--checkpoint",str(ck),"--adapter",str(ad),"--loss-log",str(loss)]
  if d.get("resume"):
   if not ck.is_file(): raise ValueError("Resume is enabled but the selected checkpoint does not exist.")
   cmd.append("--resume")
@@ -78,7 +78,7 @@ def consume(proc,mode):
      for k in ("loss","rolling_loss_10","epoch","optimizer_step","micro_step","ram_rss_bytes","vram_allocated_bytes","vram_reserved_bytes"):
       if k in item: state["metrics"][k]=item[k]
      stage=item.get("stage","Working")
-     if stage in ("working_set_trim","checkpoint_retention"):
+     if stage in ("working_set_trim","checkpoint_retention","adapter_retention"):
       # These are activity events, not new progress measurements.
       pass
      elif stage in ("dataset_sample_started","dataset_sample_complete","dataset_sample_skipped_cache_current"):
@@ -89,7 +89,7 @@ def consume(proc,mode):
       completed=int(item.get("completed",0) or 0); total=int(item.get("total",48) or 48)
       percent=float(item.get("percent",100.0*completed/max(1,total)) or 0)
       state["progress"]={"stage":stage,"completed":completed,"total":total,"percent":percent,"image":item.get("image") or state["progress"].get("image")}
-    if stage in ("training_progress","optimizer_update_complete","working_set_trim","checkpoint_retention","bank_initialization_started","bank_initialization_complete"):
+    if stage in ("training_progress","optimizer_update_complete","working_set_trim","checkpoint_retention","adapter_retention","bank_initialization_started","bank_initialization_complete"):
      log(stage.replace("_"," ")+((" · loss %.6f"%item["loss"]) if stage=="training_progress" and "loss" in item else ""))
    elif item.get("event"):
     with LOCK:
@@ -190,7 +190,7 @@ main{max-width:1500px;margin:auto;padding:22px 26px}.layout{display:grid;grid-te
 <div class="field"><label>Gradient accumulation</label><input name="accumulation" type="number" min="1" value="{{values.accumulation}}"></div><div class="field"><label>LoRA rank</label><input name="rank" type="number" min="1" value="{{values.rank}}"></div>
 <div class="field"><label>Width</label><input name="width" type="number" step="32" value="{{values.width}}"></div><div class="field"><label>Height</label><input name="height" type="number" step="32" value="{{values.height}}"></div>
 <div class="field"><label>Learning rate</label><input name="lr" type="number" step="any" value="{{values.lr}}"></div><div class="field"><label>Trim interval</label><input name="trim_interval" type="number" min="1" value="{{values.trim_interval}}"></div></div>
-<details><summary>Advanced settings</summary><div class="grid"><div class="field"><label>Seed</label><input name="seed" type="number" value="{{values.seed}}"></div><div class="field"><label>Keep last N training states</label><input name="keep_last_states" type="number" min="1" value="{{values.keep_last_states}}"></div><div class="field"><label><input name="resume" type="checkbox" {% if values.resume %}checked{% endif %}> Resume selected checkpoint</label></div></div></details>
+<details><summary>Advanced settings</summary><div class="grid"><div class="field"><label>Seed</label><input name="seed" type="number" value="{{values.seed}}"></div><div class="field"><label>Keep last N training states (.pt)</label><input name="keep_last_states" type="number" min="1" value="{{values.keep_last_states}}"></div><div class="field"><label>Keep last N inference adapters (.safetensors)</label><input name="keep_last_adapters" type="number" min="1" value="{{values.keep_last_adapters}}"></div><div class="field"><label><input name="resume" type="checkbox" {% if values.resume %}checked{% endif %}> Resume selected checkpoint</label></div></div></details>
 <div class="actions"><button class="btn primary" id="trainBtn">Start training</button><button class="btn stop" type="button" id="stop1" disabled>Stop</button></div><p class="hint">Training and preprocessing use the GPU and cannot run together.</p></form>
 <form id="preprocessing" class="panel hidden"><h2>Dataset & cache</h2>
 <div class="field"><label>Dataset folder</label><input name="pre_dataset" value="{{values.pre_dataset}}"></div><div class="field"><label>Latent cache</label><input name="latents" value="{{values.latents}}"></div><div class="field"><label>Conditioning cache</label><input name="conditioning" value="{{values.conditioning}}"></div>
