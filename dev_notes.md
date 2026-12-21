@@ -649,3 +649,16 @@ Source review confirms that the local module construction, streamed LoRA bank, a
 
 The recorded one-block and all-48-block integration results validate important numerical/streaming components, but they are not a complete independent proof that every training choice is optimal or that the local and Modal training runs are directly comparable. Generation quality must still be judged with controlled Sulphur 2 inference tests. In particular, do not attribute the Modal clip's cleaner appearance or the local clip's noise to the extra four LoRA targets alone: base checkpoint, quantization, resolution, precision, optimizer, gradient accumulation, clipping and sampling details differ. Both supplied configurations train on single-frame image samples through an LTX video strategy.
 
+
+
+## Modal-aligned attention LoRA targets — 2026-12-21
+
+The video attention LoRA target set is being aligned with the user's Modal reference configuration. Modal trained only these eight projections per transformer block: `attn1.to_q`, `attn1.to_k`, `attn1.to_v`, `attn1.to_out.0`, and the corresponding four `attn2` projections. It did not train the attention gate projections or FFN projections.
+
+The custom trainer now keeps both Sulphur gate projections active in the forward pass, using their original frozen GGUF weights, but constructs them in frozen-projection mode with no trainable LoRA contribution. The gate calculations are not removed or bypassed. Gate parameters are excluded from `lora_parameters()`, so the streamed LoRA bank and AdamW optimizer do not allocate/update gate adapters. The two FFN LoRA projections remain trainable for now; changing those is a separate decision because the current request specifically targets the self- and cross-attention gates.
+
+The scheduler is intentionally unchanged: the custom trainer continues using its existing constant learning rate with no scheduler. Do not add a scheduler as part of this gate change.
+
+Validation runners were updated to treat gate projections as frozen while still checking dense-reference output parity through the real gate calculation. Earlier hardware results that reported gate LoRA updates describe the previous implementation and must not be cited as validation of this new frozen-gate configuration. A fresh real-GGUF GTX 1650 run is required before marking this change hardware-validated.
+
+Expected effects: fewer trainable LoRA factors, smaller optimizer state and less LoRA gradient/update work. The frozen gate projection still requires its forward computation and input-gradient path, so do not promise a large speedup; measure actual step time and memory.
