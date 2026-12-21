@@ -490,6 +490,7 @@ def main() -> None:
         "height": args.height,
         "gradient_accumulation": args.gradient_accumulation,
         "learning_rate": args.lr,
+        "lora_target_profile": "attention_qkvo_with_frozen_gates_and_trainable_ffn",
         "trim_interval": args.trim_interval,
         "seed": args.seed,
     }
