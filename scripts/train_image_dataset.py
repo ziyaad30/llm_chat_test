@@ -341,9 +341,72 @@ def save_training_checkpoint(path: Path, *, bank, optimizer, epoch: int,
     os.replace(temporary, path)
 
 
+def _migrate_legacy_gate_checkpoint(checkpoint: dict, *, bank, optimizer) -> None:
+    """Remove only the two old gate LoRAs and their AdamW slots, preserving all other state."""
+    saved_bank = checkpoint.get("bank")
+    if not isinstance(saved_bank, dict):
+        raise ValueError("legacy_checkpoint_bank_missing_or_invalid")
+    current_bank = bank.state_dict()
+    if set(saved_bank) != set(current_bank):
+        raise ValueError("legacy_gate_migration_block_ids_mismatch")
+
+    removed_names_by_block = {}
+    flattened_names = []
+    for block_id, old_parameters in saved_bank.items():
+        if not isinstance(old_parameters, dict):
+            raise ValueError("legacy_checkpoint_block_parameters_invalid")
+        gate_names = [name for name in old_parameters if ".to_gate." in name]
+        # Each of the two gates must have exactly its A and B factor.
+        expected_gate_names = {
+            "attn1.to_gate.lora_A.weight", "attn1.to_gate.lora_B.weight",
+            "attn2.to_gate.lora_A.weight", "attn2.to_gate.lora_B.weight",
+        }
+        if set(gate_names) != expected_gate_names:
+            raise ValueError(f"legacy_gate_migration_unexpected_gate_layout:block={block_id}")
+        filtered = {name: value for name, value in old_parameters.items() if name not in expected_gate_names}
+        if set(filtered) != set(current_bank[block_id]):
+            raise ValueError(f"legacy_gate_migration_parameter_layout_mismatch:block={block_id}")
+        for name, value in filtered.items():
+            target = current_bank[block_id][name]
+            if not isinstance(value, torch.Tensor) or value.shape != target.shape or value.dtype != target.dtype:
+                raise ValueError(f"legacy_gate_migration_tensor_mismatch:block={block_id}:name={name}")
+        saved_bank[block_id] = filtered
+        removed_names_by_block[block_id] = expected_gate_names
+        flattened_names.extend((block_id, name) for name in old_parameters)
+
+    saved_optimizer = checkpoint.get("optimizer")
+    if not isinstance(saved_optimizer, dict):
+        raise ValueError("legacy_checkpoint_optimizer_missing_or_invalid")
+    groups = saved_optimizer.get("param_groups")
+    states = saved_optimizer.get("state")
+    if not isinstance(groups, list) or len(groups) != 1 or not isinstance(states, dict):
+        raise ValueError("legacy_gate_migration_optimizer_layout_unsupported")
+    old_ids = groups[0].get("params")
+    if not isinstance(old_ids, list) or len(old_ids) != len(flattened_names):
+        raise ValueError("legacy_gate_migration_optimizer_parameter_count_mismatch")
+
+    removed_ids = set()
+    for parameter_id, (block_id, name) in zip(old_ids, flattened_names):
+        if name in removed_names_by_block[block_id]:
+            removed_ids.add(parameter_id)
+    if len(removed_ids) != 4 * len(saved_bank):
+        raise ValueError("legacy_gate_migration_optimizer_gate_count_mismatch")
+    groups[0]["params"] = [parameter_id for parameter_id in old_ids if parameter_id not in removed_ids]
+    for parameter_id in removed_ids:
+        states.pop(parameter_id, None)
+    expected_count = sum(len(values) for values in current_bank.values())
+    if len(groups[0]["params"]) != expected_count:
+        raise ValueError("legacy_gate_migration_optimizer_parameter_count_after_filter_mismatch")
+    checkpoint["gate_lora_migration"] = {
+        "removed_gate_factors": len(removed_ids),
+        "blocks": len(saved_bank),
+    }
+
+
 def load_training_checkpoint(path: Path, *, bank, optimizer, expected_config: dict,
-                             expected_images: list[str], device: torch.device) -> dict:
-    """Restore state; permit only append-only dataset growth."""
+                             expected_images: list[str], device: torch.device,
+                             migrate_legacy_gates: bool = False) -> dict:
+    """Restore state; permit append-only dataset growth and opt-in legacy gate migration."""
     if not path.is_file():
         raise FileNotFoundError(f"resume_checkpoint_not_found:{path}")
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
@@ -357,8 +420,14 @@ def load_training_checkpoint(path: Path, *, bank, optimizer, expected_config: di
     else:
         saved_images = list(checkpoint.get("dataset_images", []))
         comparable_config = saved_config
+    migrated = False
     if comparable_config != expected_config:
-        raise ValueError("resume_checkpoint_training_config_mismatch")
+        legacy_config = dict(expected_config)
+        legacy_config.pop("lora_target_profile", None)
+        if not migrate_legacy_gates or comparable_config != legacy_config:
+            raise ValueError("resume_checkpoint_training_config_mismatch")
+        _migrate_legacy_gate_checkpoint(checkpoint, bank=bank, optimizer=optimizer)
+        migrated = True
     if not set(saved_images).issubset(set(expected_images)):
         raise ValueError("resume_dataset_must_keep_all_previous_images; additions_are_allowed")
     checkpoint["dataset_extended"] = len(expected_images) > len(saved_images)
@@ -368,6 +437,7 @@ def load_training_checkpoint(path: Path, *, bank, optimizer, expected_config: di
     random.setstate(checkpoint["python_rng_state"])
     torch.set_rng_state(checkpoint["torch_rng_state"])
     torch.cuda.set_rng_state_all(checkpoint["cuda_rng_states"])
+    checkpoint["gate_lora_migrated"] = migrated
     return checkpoint
 
 
@@ -407,6 +477,8 @@ def main() -> None:
                         help="Adapter snapshot filename/prefix; paired checkpoint uses the same index.")
     parser.add_argument("--resume", action="store_true",
                         help="Resume from --checkpoint, restoring LoRA, AdamW and RNG state.")
+    parser.add_argument("--migrate-legacy-gate-checkpoint", action="store_true",
+                        help="Opt in to resume an older checkpoint by removing only its two gate LoRAs and matching AdamW state.")
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -507,7 +579,7 @@ def main() -> None:
         saved = load_training_checkpoint(
             args.checkpoint, bank=bank, optimizer=optimizer,
             expected_config=checkpoint_config, expected_images=dataset_images,
-            device=device,
+            device=device, migrate_legacy_gates=args.migrate_legacy_gate_checkpoint,
         )
         # The checkpoint contains a second full CPU copy of the LoRA bank and
         # AdamW state. The bank/optimizer have already restored their own state;
@@ -543,6 +615,8 @@ def main() -> None:
             "dataset_records": len(dataset_images),
             "optimizer_step": optimizer_updates, "micro_step": micro_steps,
             "next_snapshot_index": next_snapshot_index,
+            "gate_lora_migrated": bool(saved.get("gate_lora_migrated", False)),
+            "gate_lora_migration": saved.get("gate_lora_migration"),
         }, separators=(",", ":")), flush=True)
 
     with args.loss_log.open("a", newline="", encoding="utf-8") as log_file:
