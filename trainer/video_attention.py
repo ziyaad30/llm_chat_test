@@ -114,7 +114,7 @@ class GGUFVideoSelfAttention(nn.Module):
             raise RuntimeError("incomplete_attention_gate_projection")
         self.has_gate = gate_weight in tensors
         if self.has_gate:
-            self.to_gate = self.store.tensor(gate_weight).lora_layer(rank, alpha, compute_dtype)
+            self.to_gate = self.store.tensor(gate_weight).lora_layer(rank, alpha, compute_dtype, trainable=False)
         else:
             self.to_gate = None
 
@@ -164,7 +164,7 @@ class GGUFVideoSelfAttention(nn.Module):
         return self.to_out(attended)
 
     def lora_parameters(self):
-        for name in ("to_q", "to_k", "to_v", "to_out", "to_gate"):
+        for name in ("to_q", "to_k", "to_v", "to_out"):
             layer = getattr(self, name)
             if layer is not None:
                 yield from layer.parameters()
