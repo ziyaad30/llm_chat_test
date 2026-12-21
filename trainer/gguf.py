@@ -65,14 +65,15 @@ class GGUFLinearSource:
     def lora_layer(
         self, rank: int = 16, alpha: float = 16.0,
         compute_dtype: torch.dtype = torch.float16,
+        trainable: bool = True,
     ):
-        """Build a trainable LoRA wrapper without copying the GGUF weight."""
+        """Build a GGUF projection wrapper without copying the GGUF weight."""
         from trainer.linear import GGUFLoraLinear
 
         layer = GGUFLoraLinear(
             self.raw, self.qtype, self.shape, dequantize_gguf_array,
             rank=rank, alpha=alpha, bias_cpu=self.dequantize_bias("cpu"),
-            compute_dtype=compute_dtype,
+            compute_dtype=compute_dtype, trainable=trainable,
         )
         # Keep the GGUFReader/mmap owner alive even if the source/store goes away.
         layer._gguf_reader = self.reader
