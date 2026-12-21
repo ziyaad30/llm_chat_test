@@ -276,3 +276,5 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [ ] Run a real saved-checkpoint migration/resume test on the GTX 1650 before relying on it for the user's six-hour run.
 
 - [x] Expose the optional legacy gate-checkpoint migration flag in the Flask training interface; it is only passed when resume is selected.
+
+- [x] Fix `UnboundLocalError` in the resumed-checkpoint event: copy migration metadata before deleting the loaded checkpoint object, then log the copied values.
