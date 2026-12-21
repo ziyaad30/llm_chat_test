@@ -47,7 +47,7 @@ class GGUFVideoTextCrossAttention(nn.Module):
             raise RuntimeError("incomplete_video_cross_attention_gate")
         self.has_gate = gate_weight in tensors
         self.to_gate = (
-            self.store.tensor(gate_weight).lora_layer(rank, alpha, compute_dtype)
+            self.store.tensor(gate_weight).lora_layer(rank, alpha, compute_dtype, trainable=False)
             if self.has_gate else None
         )
 
@@ -100,7 +100,7 @@ class GGUFVideoTextCrossAttention(nn.Module):
         return self.to_out(attended)
 
     def lora_parameters(self):
-        for name in ("to_q", "to_k", "to_v", "to_out", "to_gate"):
+        for name in ("to_q", "to_k", "to_v", "to_out"):
             layer = getattr(self, name)
             if layer is not None:
                 yield from layer.parameters()
