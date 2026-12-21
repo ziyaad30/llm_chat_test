@@ -268,3 +268,9 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Update real-GGUF attention/block validation runners to expect frozen gates while preserving gate forward calculations.
 - [ ] Run the self-attention, cross-attention, composed attention-prefix and complete video-block validation runners on the GTX 1650; confirm parity, finite input/LoRA gradients, and that no gate LoRA parameters are optimized.
 - [ ] Compare training-step duration and peak RAM/VRAM before and after the gate change; record measured speedup (if any).
+
+## Optional legacy gate-checkpoint migration — implementation
+- [x] Add an explicit CLI opt-in for resuming pre-frozen-gate checkpoints.
+- [x] Validate the legacy bank layout, remove only self/cross-attention gate A/B factors, and remove their corresponding AdamW parameter IDs/state while preserving all other training state.
+- [ ] Add focused synthetic migration tests for parameter ordering, tensor preservation, and rejection of unexpected layouts.
+- [ ] Run a real saved-checkpoint migration/resume test on the GTX 1650 before relying on it for the user's six-hour run.
