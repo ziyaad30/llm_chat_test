@@ -9,6 +9,7 @@ import gc
 import json
 import os
 import random
+import shutil
 import sys
 import time
 from collections import deque
@@ -429,6 +430,13 @@ def load_training_checkpoint(path: Path, *, bank, optimizer, expected_config: di
         if not migrate_legacy_gates or comparable_config != legacy_config:
             raise ValueError("resume_checkpoint_training_config_mismatch")
         _migrate_legacy_gate_checkpoint(checkpoint, bank=bank, optimizer=optimizer)
+        backup_path = path.with_name(path.name + ".pre_gate_migration.bak")
+        if backup_path.exists():
+            if not backup_path.is_file() or not __import__("filecmp").cmp(path, backup_path, shallow=False):
+                raise FileExistsError(f"legacy_checkpoint_backup_already_exists_and_differs:{backup_path}")
+        else:
+            shutil.copy2(path, backup_path)
+        checkpoint["gate_lora_backup_path"] = str(backup_path)
         migrated = True
     if not set(saved_images).issubset(set(expected_images)):
         raise ValueError("resume_dataset_must_keep_all_previous_images; additions_are_allowed")
