@@ -15,7 +15,7 @@ app=Flask(__name__)
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 LOCK=threading.RLock(); LIMIT=450
 def defaults():
- return {"dataset":"","checkpoint":str(CHECKPOINTS/"training_state_001.pt"),"adapter":str(ADAPTERS/"adapter_001.safetensors"),"loss_log":str(RUNS/"loss_history.csv"),"epochs":5,"accumulation":2,"limit":20,"width":768,"height":768,"rank":2,"lr":0.0001,"trim_interval":7,"seed":1234,"keep_last_states":3,"keep_last_adapters":10,"resume":False,"pre_dataset":str(Path(r"C:\Users\User\PycharmProjects\anotherVideo\captioned_feet")),"latents":str(ROOT/"cached_latents"),"conditioning":str(ROOT/"cached_conditioning"),"vae":str(VIDEO_VAE),"gemma":str(GEMMA_GGUF),"projection":str(CONNECTOR_PROJECTION),"gguf":str(LTX_GGUF),"pre_width":768,"pre_height":768,"pre_limit":0,"gpu_layers":GEMMA_N_GPU_LAYERS,"force":False}
+ return {"dataset":"","checkpoint":str(CHECKPOINTS/"training_state_001.pt"),"adapter":str(ADAPTERS/"adapter_001.safetensors"),"loss_log":str(RUNS/"loss_history.csv"),"epochs":5,"accumulation":2,"limit":20,"width":768,"height":768,"rank":2,"lr":0.0001,"trim_interval":7,"seed":1234,"keep_last_states":3,"keep_last_adapters":10,"resume":False,"migrate_legacy_gate_checkpoint":False,"pre_dataset":str(Path(r"C:\Users\User\PycharmProjects\anotherVideo\captioned_feet")),"latents":str(ROOT/"cached_latents"),"conditioning":str(ROOT/"cached_conditioning"),"vae":str(VIDEO_VAE),"gemma":str(GEMMA_GGUF),"projection":str(CONNECTOR_PROJECTION),"gguf":str(LTX_GGUF),"pre_width":768,"pre_height":768,"pre_limit":0,"gpu_layers":GEMMA_N_GPU_LAYERS,"force":False}
 def settings_file():
  base=Path(os.environ.get("APPDATA",Path.home()/ "AppData"/"Roaming")) if os.name=="nt" else Path(os.environ.get("XDG_CONFIG_HOME",Path.home()/".config"))
  return base/"SulphurLoRATrainer"/"web_settings.json"
@@ -47,6 +47,10 @@ def training_command(d):
  if d.get("resume"):
   if not ck.is_file(): raise ValueError("Resume is enabled but the selected checkpoint does not exist.")
   cmd.append("--resume")
+  if d.get("migrate_legacy_gate_checkpoint"):
+   cmd.append("--migrate-legacy-gate-checkpoint")
+ elif d.get("migrate_legacy_gate_checkpoint"):
+  raise ValueError("Legacy gate migration requires Resume selected checkpoint.")
  return cmd
 def preprocess_command(d):
  ds=Path(str(d["pre_dataset"]).strip()).expanduser()
@@ -190,7 +194,7 @@ main{max-width:1500px;margin:auto;padding:22px 26px}.layout{display:grid;grid-te
 <div class="field"><label>Gradient accumulation</label><input name="accumulation" type="number" min="1" value="{{values.accumulation}}"></div><div class="field"><label>LoRA rank</label><input name="rank" type="number" min="1" value="{{values.rank}}"></div>
 <div class="field"><label>Width</label><input name="width" type="number" step="32" value="{{values.width}}"></div><div class="field"><label>Height</label><input name="height" type="number" step="32" value="{{values.height}}"></div>
 <div class="field"><label>Learning rate</label><input name="lr" type="number" step="any" value="{{values.lr}}"></div><div class="field"><label>Trim interval</label><input name="trim_interval" type="number" min="1" value="{{values.trim_interval}}"></div></div>
-<details><summary>Advanced settings</summary><div class="grid"><div class="field"><label>Seed</label><input name="seed" type="number" value="{{values.seed}}"></div><div class="field"><label>Keep last N training states (.pt)</label><input name="keep_last_states" type="number" min="1" value="{{values.keep_last_states}}"></div><div class="field"><label>Keep last N inference adapters (.safetensors)</label><input name="keep_last_adapters" type="number" min="1" value="{{values.keep_last_adapters}}"></div><div class="field"><label><input name="resume" type="checkbox" {% if values.resume %}checked{% endif %}> Resume selected checkpoint</label></div></div></details>
+<details><summary>Advanced settings</summary><div class="grid"><div class="field"><label>Seed</label><input name="seed" type="number" value="{{values.seed}}"></div><div class="field"><label>Keep last N training states (.pt)</label><input name="keep_last_states" type="number" min="1" value="{{values.keep_last_states}}"></div><div class="field"><label>Keep last N inference adapters (.safetensors)</label><input name="keep_last_adapters" type="number" min="1" value="{{values.keep_last_adapters}}"></div><div class="field"><label><input name="resume" type="checkbox" {% if values.resume %}checked{% endif %}> Resume selected checkpoint</label></div><div class="field"><label><input name="migrate_legacy_gate_checkpoint" type="checkbox" {% if values.migrate_legacy_gate_checkpoint %}checked{% endif %}> Migrate older checkpoint (remove old gate LoRAs)</label><small>Only enable when resuming a checkpoint created before gate LoRAs were frozen.</small></div></div></details>
 <div class="actions"><button class="btn primary" id="trainBtn">Start training</button><button class="btn stop" type="button" id="stop1" disabled>Stop</button></div><p class="hint">Training and preprocessing use the GPU and cannot run together.</p></form>
 <form id="preprocessing" class="panel hidden"><h2>Dataset & cache</h2>
 <div class="field"><label>Dataset folder</label><input name="pre_dataset" value="{{values.pre_dataset}}"></div><div class="field"><label>Latent cache</label><input name="latents" value="{{values.latents}}"></div><div class="field"><label>Conditioning cache</label><input name="conditioning" value="{{values.conditioning}}"></div>
