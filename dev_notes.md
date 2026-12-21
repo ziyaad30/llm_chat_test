@@ -674,3 +674,8 @@ The original checkpoint file is read-only; migration is performed on the in-memo
 The CLI opt-in is `--migrate-legacy-gate-checkpoint` and must be combined with `--resume`. GUI/web-interface exposure is not yet implemented. Run the synthetic CPU check with `python scripts/validate_legacy_gate_checkpoint_migration.py`. It verifies gate-factor removal, retained LoRA tensors and AdamW state alignment. This runner has been added but was not executable in the remote editing environment. A real GTX 1650 resume test remains required; do not claim the migration is hardware-validated until both checks pass.
 
 The primary Flask UI also exposes a separate **Migrate older checkpoint (remove old gate LoRAs)** checkbox under Advanced settings. It is passed only together with Resume; enabling it without Resume is rejected. The Tkinter fallback does not yet expose this option; use the Flask interface or CLI for legacy migration.
+
+
+### Resume event logging follow-up — 2026-12-21
+
+A resume-path regression was fixed: the checkpoint dictionary was deleted after restoring its state to release its large CPU tensors, but the subsequent `checkpoint_resumed` event still attempted to read migration metadata from that deleted local. The trainer now copies the three small migration metadata values before deleting the checkpoint dictionary and logs only those copied values. This affects event reporting after a successful state restore; it does not change the migration contents or optimizer restoration.
