@@ -177,7 +177,6 @@ Run `python scripts/validate_image_timestep_sampler.py` to check finite [0,1] ou
 ## First integrated still-image training step
 
 `trainer/video_output_head.py` loads only the frozen GGUF global `scale_shift_table` and `proj_out` tensors and implements the final LayerNorm/AdaLN/output projection to 128-channel velocity tokens. `trainer/image_training_step.py` composes cached single-image latents, the shifted-logit-normal sampler, flow-matching noise/target construction, real frozen patchifier projection, real GGUF AdaLN timestep conditioning, the streamed video-only LoRA block bank, the frozen output head, FP32 MSE and an optimizer update. It accepts already-projected text context `[1,K,4096]`; AdaLN modulation and output embedding are computed internally from the exact sampled sigma. Audio is absent.
-
 `scripts/validate_image_training_step.py` is the real-GGUF integration runner. It runs two optimizer steps so zero-initialized LoRA B factors can begin training and A factors can receive gradients on the second step. Optional `--latent` accepts a real cached CPU FP32 VAE latent, and optional `--text-context` accepts an already-projected frozen context tensor. The default runner uses a tiny synthetic two-token latent and synthetic text context, but now exercises real GGUF AdaLN. The user hardware-validated this path on 2026-12-19; see the later hardware-pass entry. Gemma connector/caption projection remains unintegrated. The user supplied a successful GTX 1650 baseline run on 2026-12-19: two optimizer steps completed with finite losses and gradients, all 24/24 LoRA parameter tensors changed after optimizer updates, peak CUDA allocation was 425,468,416 bytes, VRAM reserved was 532,676,608 bytes, and process RSS was 1,260,686,336 bytes. The test used block 0, a synthetic two-token latent, synthetic text context `[1,16,4096]`, and synthetic zero timestep modulation. This validates the earlier synthetic-conditioning path only; it is not evidence that the current real-AdaLN integration works.
 
 
@@ -358,7 +357,6 @@ This confirms the dataset cache preflight, two-sample iteration, sequential cach
 The dataset trainer exports the trained video-only LoRA after every successful optimizer update in the exact tensor-key layout used by the reusable inference loader `pipelines/runtime/lora.py` in `ziyaad30/lite_video`. Each update creates a distinct numbered file, for example `adapter_001.safetensors`, `adapter_002.safetensors`, rather than replacing a single adapter. Keys use `diffusion_model.transformer_blocks.<block>...` naming for `attn1`, `attn2` and `ff` projections, with `.alpha` entries. Export validates that every trainable A/B factor maps to an inference key and fails rather than dropping an unmapped tensor.
 
 The default filename prefix is `training_runs/checkpoints/adapter.safetensors`; the numbered files are written beside it. Snapshot numbering uses the optimizer-update count where available and advances past any existing filename to avoid overwriting previous snapshots, including when a fresh run reuses the same output directory. The separate resumable optimizer/RNG checkpoint remains `training_runs/checkpoints/training_state.pt`. Progress JSON reports the exact snapshot path and index; final JSON reports the latest adapter created by that process.
-
 The exporter mapping includes the optional `attn2.to_gate_logits` projection. The user's independent structural checker subsequently reported 576/576 matched transformer pairs, zero unmatched targets, zero shape mismatches and a successful numeric projection for the then-current rank-2 adapter. Full generation validation remains separate.
 
 Hardware validation of multiple sequential numbered snapshots remains pending.
@@ -518,7 +516,6 @@ No preprocessing, cache, VAE, Gemma, or training logic was changed. Source-level
 
 
 ## Flask trainer web interface — 2026-12-19
-
 Added `web_train_app.py` as the primary local interface while preserving `beta_train_gui.py` as a fallback. The browser workspace uses a compact two-column studio layout: training/preprocessing controls on the left and live status, metrics, current operation and a bounded activity log on the right. Advanced seed/resume controls are collapsed by default.
 
 The Flask layer supervises the existing `scripts/train_image_dataset.py` and `scripts/preprocess_image_dataset.py` as separate subprocesses. It does not import or change the training loop. The existing options and defaults are carried over, including the seven-block trim interval and resume being opt-in. Settings are saved atomically under the user's per-user config directory in `web_settings.json`, separately from the Tkinter settings.
@@ -605,3 +602,44 @@ Updated `web_train_app.py` on `trainer-dev`: the Run metrics card now displays *
 The later Flask implementation documented in TODO.md supersedes the earlier No web application scope statement above for the active trainer-dev branch. web_train_app.py is the primary local web interface; beta_train_gui.py remains the desktop fallback.
 
 The trainer independently retains the newest numbered inference .safetensors snapshots. The default is 10, configurable through the Flask Training tab Advanced settings and the CLI --keep-last-adapters option. Existing resume-state .pt retention remains independently configurable and defaults to 3. Adapter cleanup matches only the configured adapter filename prefix and numbered suffix and runs only after successful export. The two file series are never cross-deleted. Windows runtime validation remains pending.
+
+
+## Modal feet LoRA configuration comparison — 2026-12-21
+
+The user supplied the configuration from the earlier Modal run. Preserve this as a comparison reference; it is not the configuration that the local custom trainer should blindly copy.
+
+### Modal configuration facts
+
+- Base model: `ltx-2.3-22b-dev.safetensors` (full-precision-format model checkpoint, quantized for that run with `int8-quanto`), not the local distilled Sulphur 2 Q4_K_M GGUF.
+- LoRA: rank 16, alpha 16, dropout 0.0.
+- Target modules: exactly eight attention projections: `attn1.to_k`, `attn1.to_q`, `attn1.to_v`, `attn1.to_out.0`, and the corresponding four `attn2` projections.
+- Optimizer: `adamw8bit`; learning rate 1e-4; gradient accumulation 1; batch size 1; max grad norm 1.0.
+- Mixed precision: BF16; gradient checkpointing enabled.
+- Timestep sampling: `shifted_logit_normal`; `share_sigmas: true`.
+- Dataset resolution bucket: 1184 x 672 x 1; validation video dimensions: 576 x 576 x 49.
+- Audio strategy is null. The supplied config has `skip_audio: false`, but it does not declare an audio training strategy or audio LoRA targets. Do not infer that this run trained audio LoRA.
+
+### Exact target-module comparison
+
+The local custom trainer intentionally has 12 projection groups per video block, not eight:
+
+- Shared with Modal: four self-attention q/k/v/output projections and four text-cross-attention q/k/v/output projections.
+- Additional local targets: two attention gate-logit projections (`attn1.to_gate_logits` and `attn2.to_gate_logits`) plus two video FFN projections (`ff.net.0.proj` and `ff.net.2`).
+
+Thus the local trainer has **four additional projection groups**. The FFN accounts for two of them; the two attention gates account for the other two. This is the precise interpretation of the apparent “two modules less” difference: Modal omitted the two FFN projections, and it also omitted both gate projections. Do not describe the local trainer as having fewer targets.
+
+### Local custom trainer comparison and intentional differences
+
+- Local run target: distilled Sulphur 2 Q4_K_M GGUF, with all 48 video transformer blocks streamed. It is not the same base checkpoint or quantization path as the Modal run.
+- Local still-image objective: each cached image latent has one temporal frame (`[1,128,1,H/32,W/32]`); the current 768 x 768 setup yields 576 video tokens. This is image-based training through the video stream, not 49-frame video-sequence training and not motion training.
+- Local compute is FP16 on CUDA, while persistent LoRA A/B master parameters and optimizer state are kept on CPU in FP32. This is intentional for the streamed low-VRAM implementation; do not change it to BF16 solely to imitate Modal.
+- Local optimizer is PyTorch AdamW (not 8-bit AdamW), with weight decay 0.0 in the current training script. Learning rate 1e-4 matches the Modal config. The user's local run uses gradient accumulation 2, unlike Modal's 1. Local code does not currently expose Modal's max-grad-norm setting.
+- Local rank 16 / alpha 16 gives the same LoRA scale `alpha / rank = 1` as Modal. The script currently sets alpha equal to rank; changing rank therefore changes alpha with it.
+- Local audio LoRA is deliberately excluded. The trainable target is video-only.
+
+### Correctness and validation boundary
+
+Source review confirms that the local module construction, streamed LoRA bank, and SafeTensors export mapping agree on the same 12 local projection groups. The custom block includes video self-attention, text cross-attention, their optional gate-logit paths, and the video FFN. The local training step uses cached image latents and projected text context, computes video AdaLN/timestep conditioning, runs the video blocks and output head, and backpropagates the image velocity objective. The frozen GGUF base weights are not optimizer parameters; only the LoRA factors are trained.
+
+The recorded one-block and all-48-block integration results validate important numerical/streaming components, but they are not a complete independent proof that every training choice is optimal or that the local and Modal training runs are directly comparable. Generation quality must still be judged with controlled Sulphur 2 inference tests. In particular, do not attribute the Modal clip's cleaner appearance or the local clip's noise to the extra four LoRA targets alone: base checkpoint, quantization, image-versus-video training objective, resolution, precision, optimizer and sampling details differ.
+
