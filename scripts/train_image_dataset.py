@@ -585,6 +585,9 @@ def main() -> None:
     last_checkpoint_path = None
     last_adapter_path = None
     resume_checkpoint_seed_index = None
+    gate_lora_migrated = False
+    gate_lora_migration = None
+    gate_lora_backup_path = None
     if args.resume:
         saved = load_training_checkpoint(
             args.checkpoint, bank=bank, optimizer=optimizer,
@@ -603,6 +606,10 @@ def main() -> None:
         resume_checkpoint_seed_index = saved_snapshot_index
         saved_next_group_index = int(saved["next_group_index"])
         saved_order = saved["order"]
+        # Copy small event metadata before releasing the large checkpoint object.
+        gate_lora_migrated = bool(saved.get("gate_lora_migrated", False))
+        gate_lora_migration = saved.get("gate_lora_migration")
+        gate_lora_backup_path = saved.get("gate_lora_backup_path")
         del saved
         gc.collect()
         if dataset_extended:
@@ -625,9 +632,9 @@ def main() -> None:
             "dataset_records": len(dataset_images),
             "optimizer_step": optimizer_updates, "micro_step": micro_steps,
             "next_snapshot_index": next_snapshot_index,
-            "gate_lora_migrated": bool(saved.get("gate_lora_migrated", False)),
-            "gate_lora_migration": saved.get("gate_lora_migration"),
-            "gate_lora_backup_path": saved.get("gate_lora_backup_path"),
+            "gate_lora_migrated": gate_lora_migrated,
+            "gate_lora_migration": gate_lora_migration,
+            "gate_lora_backup_path": gate_lora_backup_path,
         }, separators=(",", ":")), flush=True)
 
     with args.loss_log.open("a", newline="", encoding="utf-8") as log_file:
