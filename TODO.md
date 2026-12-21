@@ -260,3 +260,11 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Expose Keep last N inference adapters in the Flask training UI, independently from the existing 3-state .pt retention.
 - [x] Run adapter cleanup only after a successful adapter export; match only the configured adapter prefix and numeric snapshot suffix.
 - [ ] Validate adapter retention ordering, custom limits, and isolation from unrelated files on Windows.
+
+
+## Modal-aligned attention LoRA target set
+- [x] Keep self-attention and cross-attention gate projections active with frozen GGUF weights, but remove their trainable LoRA adapters.
+- [x] Exclude gate adapters from streamed LoRA parameter collection and validation optimizers.
+- [x] Update real-GGUF attention/block validation runners to expect frozen gates while preserving gate forward calculations.
+- [ ] Run the self-attention, cross-attention, composed attention-prefix and complete video-block validation runners on the GTX 1650; confirm parity, finite input/LoRA gradients, and that no gate LoRA parameters are optimized.
+- [ ] Compare training-step duration and peak RAM/VRAM before and after the gate change; record measured speedup (if any).
