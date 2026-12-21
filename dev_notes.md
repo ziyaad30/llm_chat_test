@@ -671,6 +671,6 @@ Migration is permitted only when the saved configuration matches the current exp
 
 The original checkpoint file is read-only; migration is performed on the in-memory deserialized copy. The next normal optimizer-boundary save writes a new checkpoint. Unexpected layouts, extra config differences, unsupported optimizer group layouts or mismatched tensor shapes fail closed.
 
-The CLI opt-in is `--migrate-legacy-gate-checkpoint` and must be combined with `--resume`. GUI/web-interface exposure is not yet implemented. Synthetic migration tests and a real GTX 1650 resume test remain required; do not claim the migration is hardware-validated until those pass.
+The CLI opt-in is `--migrate-legacy-gate-checkpoint` and must be combined with `--resume`. GUI/web-interface exposure is not yet implemented. Run the synthetic CPU check with `python scripts/validate_legacy_gate_checkpoint_migration.py`. It verifies gate-factor removal, retained LoRA tensors and AdamW state alignment. This runner has been added but was not executable in the remote editing environment. A real GTX 1650 resume test remains required; do not claim the migration is hardware-validated until both checks pass.
 
 The primary Flask UI also exposes a separate **Migrate older checkpoint (remove old gate LoRAs)** checkbox under Advanced settings. It is passed only together with Resume; enabling it without Resume is rejected. The Tkinter fallback does not yet expose this option; use the Flask interface or CLI for legacy migration.
