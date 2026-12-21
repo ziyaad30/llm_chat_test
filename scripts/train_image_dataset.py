@@ -358,8 +358,10 @@ def _migrate_legacy_gate_checkpoint(checkpoint: dict, *, bank, optimizer) -> Non
         gate_names = [name for name in old_parameters if ".to_gate." in name]
         # Each of the two gates must have exactly its A and B factor.
         expected_gate_names = {
-            "attn1.to_gate.lora_A.weight", "attn1.to_gate.lora_B.weight",
-            "attn2.to_gate.lora_A.weight", "attn2.to_gate.lora_B.weight",
+            "attention_prefix.self_attention.to_gate.lora_A.weight",
+            "attention_prefix.self_attention.to_gate.lora_B.weight",
+            "attention_prefix.text_attention.attention.to_gate.lora_A.weight",
+            "attention_prefix.text_attention.attention.to_gate.lora_B.weight",
         }
         if set(gate_names) != expected_gate_names:
             raise ValueError(f"legacy_gate_migration_unexpected_gate_layout:block={block_id}")
