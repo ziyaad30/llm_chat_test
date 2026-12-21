@@ -105,7 +105,7 @@ class StreamingVideoLoRABank:
             try:
                 self._parameters[block_id] = {
                     name: nn.Parameter(value.detach().cpu().clone(), requires_grad=True)
-                    for name, value in block.named_parameters()
+                    for name, value in block.named_parameters() if value.requires_grad
                 }
                 if self.progress_callback is not None:
                     self.progress_callback("bank_initialization_complete", block_id,
@@ -117,7 +117,8 @@ class StreamingVideoLoRABank:
 
     @staticmethod
     def _inject(block: nn.Module, masters: dict[str, nn.Parameter]) -> None:
-        expected = dict(block.named_parameters())
+        expected = {name: value for name, value in block.named_parameters()
+                    if value.requires_grad}
         if expected.keys() != masters.keys():
             missing = sorted(expected.keys() - masters.keys())
             extra = sorted(masters.keys() - expected.keys())
