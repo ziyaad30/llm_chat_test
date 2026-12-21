@@ -662,3 +662,13 @@ The scheduler is intentionally unchanged: the custom trainer continues using its
 Validation runners were updated to treat gate projections as frozen while still checking dense-reference output parity through the real gate calculation. Earlier hardware results that reported gate LoRA updates describe the previous implementation and must not be cited as validation of this new frozen-gate configuration. A fresh real-GGUF GTX 1650 run is required before marking this change hardware-validated.
 
 Expected effects: fewer trainable LoRA factors, smaller optimizer state and less LoRA gradient/update work. The frozen gate projection still requires its forward computation and input-gradient path, so do not promise a large speedup; measure actual step time and memory.
+
+## Optional migration of pre-frozen-gate resume checkpoints — 2026-12-21
+
+The trainer supports an explicit `--migrate-legacy-gate-checkpoint` opt-in when resuming a checkpoint created before the attention-gate LoRA freeze. Without this flag, checkpoint config validation remains strict and unchanged.
+
+Migration is permitted only when the saved configuration matches the current expected configuration after removing the new `lora_target_profile` key. It validates every block's old bank layout and requires exactly four gate factors per block: `attn1.to_gate.lora_A/B.weight` and `attn2.to_gate.lora_A/B.weight`. It then removes those entries and the corresponding AdamW parameter IDs/state, preserving all other LoRA tensors, optimizer state, counters, dataset cursor/order, loss window and RNG state. The optimizer mapping relies on the saved bank's insertion order matching the original optimizer parameter construction order; the migration checks total counts and the exact current post-filter layout before loading.
+
+The original checkpoint file is read-only; migration is performed on the in-memory deserialized copy. The next normal optimizer-boundary save writes a new checkpoint. Unexpected layouts, extra config differences, unsupported optimizer group layouts or mismatched tensor shapes fail closed.
+
+The CLI opt-in is `--migrate-legacy-gate-checkpoint` and must be combined with `--resume`. GUI/web-interface exposure is not yet implemented. Synthetic migration tests and a real GTX 1650 resume test remain required; do not claim the migration is hardware-validated until those pass.
