@@ -177,12 +177,10 @@ def main():
                      ("sa_k", model.attention_prefix.self_attention.to_k),
                      ("sa_v", model.attention_prefix.self_attention.to_v),
                      ("sa_out", model.attention_prefix.self_attention.to_out),
-                     ("sa_gate", model.attention_prefix.self_attention.to_gate),
                      ("ca_q", model.attention_prefix.text_attention.attention.to_q),
                      ("ca_k", model.attention_prefix.text_attention.attention.to_k),
                      ("ca_v", model.attention_prefix.text_attention.attention.to_v),
                      ("ca_out", model.attention_prefix.text_attention.attention.to_out),
-                     ("ca_gate", model.attention_prefix.text_attention.attention.to_gate),
                      ("ff_in", model.feed_forward.proj_in),
                      ("ff_out", model.feed_forward.proj_out),
                  ) if layer is not None
