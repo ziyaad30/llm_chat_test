@@ -274,3 +274,5 @@ The target dataset is still images, not long video clips. Reuse the video-side t
 - [x] Validate the legacy bank layout, remove only self/cross-attention gate A/B factors, and remove their corresponding AdamW parameter IDs/state while preserving all other training state.
 - [ ] Add focused synthetic migration tests for parameter ordering, tensor preservation, and rejection of unexpected layouts.
 - [ ] Run a real saved-checkpoint migration/resume test on the GTX 1650 before relying on it for the user's six-hour run.
+
+- [x] Expose the optional legacy gate-checkpoint migration flag in the Flask training interface; it is only passed when resume is selected.
