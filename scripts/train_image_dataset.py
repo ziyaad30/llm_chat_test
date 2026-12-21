@@ -627,6 +627,7 @@ def main() -> None:
             "next_snapshot_index": next_snapshot_index,
             "gate_lora_migrated": bool(saved.get("gate_lora_migrated", False)),
             "gate_lora_migration": saved.get("gate_lora_migration"),
+            "gate_lora_backup_path": saved.get("gate_lora_backup_path"),
         }, separators=(",", ":")), flush=True)
 
     with args.loss_log.open("a", newline="", encoding="utf-8") as log_file:
