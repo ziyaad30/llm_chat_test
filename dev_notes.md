@@ -616,7 +616,7 @@ The user supplied the configuration from the earlier Modal run. Preserve this as
 - Optimizer: `adamw8bit`; learning rate 1e-4; gradient accumulation 1; batch size 1; max grad norm 1.0.
 - Mixed precision: BF16; gradient checkpointing enabled.
 - Timestep sampling: `shifted_logit_normal`; `share_sigmas: true`.
-- Dataset resolution bucket: 1184 x 672 x 1; validation video dimensions: 576 x 576 x 49.
+- Dataset resolution bucket: 1184 x 672 x 1, i.e. a single temporal frame per training sample. The 576 x 576 x 49 dimensions belong to validation video generation, not the training dataset.
 - Audio strategy is null. The supplied config has `skip_audio: false`, but it does not declare an audio training strategy or audio LoRA targets. Do not infer that this run trained audio LoRA.
 
 ### Exact target-module comparison
@@ -628,10 +628,16 @@ The local custom trainer intentionally has 12 projection groups per video block,
 
 Thus the local trainer has **four additional projection groups**. The FFN accounts for two of them; the two attention gates account for the other two. This is the precise interpretation of the apparent “two modules less” difference: Modal omitted the two FFN projections, and it also omitted both gate projections. Do not describe the local trainer as having fewer targets.
 
+### Important clarification: what "video strategy" means here
+
+The Modal YAML sets `training_strategy.name: flexible` and supplies a `video` section with `is_generated: true`, while the dataset resolution bucket is `1184 x 672 x 1`. The final bucket dimension is the temporal frame count: one frame per training sample. The `576 x 576 x 49` dimensions are under validation and describe generated validation clips; they do not mean the training dataset contained 49-frame clips.
+
+Therefore, describe Modal accurately as using the official LTX video-training pipeline/strategy on single-frame image samples. The local custom trainer also uses single-frame image latents through the video transformer. It is misleading to contrast Modal as "video training" and local as "image training" as though one used temporal training clips and the other did not. Neither supplied training configuration demonstrates multi-frame motion learning.
+
 ### Local custom trainer comparison and intentional differences
 
 - Local run target: distilled Sulphur 2 Q4_K_M GGUF, with all 48 video transformer blocks streamed. It is not the same base checkpoint or quantization path as the Modal run.
-- Local still-image objective: each cached image latent has one temporal frame (`[1,128,1,H/32,W/32]`); the current 768 x 768 setup yields 576 video tokens. This is image-based training through the video stream, not 49-frame video-sequence training and not motion training.
+- Local still-image objective: each cached image latent has one temporal frame (`[1,128,1,H/32,W/32]`); the current 768 x 768 setup yields 576 video tokens. Like the Modal run, this is single-frame image training through the video stream, not multi-frame motion training.
 - Local compute is FP16 on CUDA, while persistent LoRA A/B master parameters and optimizer state are kept on CPU in FP32. This is intentional for the streamed low-VRAM implementation; do not change it to BF16 solely to imitate Modal.
 - Local optimizer is PyTorch AdamW (not 8-bit AdamW), with weight decay 0.0 in the current training script. Learning rate 1e-4 matches the Modal config. The user's local run uses gradient accumulation 2, unlike Modal's 1. Local code does not currently expose Modal's max-grad-norm setting.
 - Local rank 16 / alpha 16 gives the same LoRA scale `alpha / rank = 1` as Modal. The script currently sets alpha equal to rank; changing rank therefore changes alpha with it.
@@ -641,5 +647,5 @@ Thus the local trainer has **four additional projection groups**. The FFN accoun
 
 Source review confirms that the local module construction, streamed LoRA bank, and SafeTensors export mapping agree on the same 12 local projection groups. The custom block includes video self-attention, text cross-attention, their optional gate-logit paths, and the video FFN. The local training step uses cached image latents and projected text context, computes video AdaLN/timestep conditioning, runs the video blocks and output head, and backpropagates the image velocity objective. The frozen GGUF base weights are not optimizer parameters; only the LoRA factors are trained.
 
-The recorded one-block and all-48-block integration results validate important numerical/streaming components, but they are not a complete independent proof that every training choice is optimal or that the local and Modal training runs are directly comparable. Generation quality must still be judged with controlled Sulphur 2 inference tests. In particular, do not attribute the Modal clip's cleaner appearance or the local clip's noise to the extra four LoRA targets alone: base checkpoint, quantization, image-versus-video training objective, resolution, precision, optimizer and sampling details differ.
+The recorded one-block and all-48-block integration results validate important numerical/streaming components, but they are not a complete independent proof that every training choice is optimal or that the local and Modal training runs are directly comparable. Generation quality must still be judged with controlled Sulphur 2 inference tests. In particular, do not attribute the Modal clip's cleaner appearance or the local clip's noise to the extra four LoRA targets alone: base checkpoint, quantization, resolution, precision, optimizer, gradient accumulation, clipping and sampling details differ. Both supplied configurations train on single-frame image samples through an LTX video strategy.
 
