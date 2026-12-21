@@ -78,6 +78,7 @@ class GGUFLoraLinear(nn.Module):
         alpha: float = 16.0,
         bias_cpu: torch.Tensor | None = None,
         compute_dtype: torch.dtype = torch.float16,
+        trainable: bool = True,
     ):
         super().__init__()
         if isinstance(qweight_cpu, torch.Tensor) and qweight_cpu.device.type != "cpu":
@@ -100,6 +101,10 @@ class GGUFLoraLinear(nn.Module):
         self.lora_B = nn.Linear(rank, out_features, bias=False, dtype=torch.float32)
         nn.init.kaiming_uniform_(self.lora_A.weight, a=5**0.5)
         nn.init.zeros_(self.lora_B.weight)
+        self.trainable = bool(trainable)
+        if not self.trainable:
+            self.lora_A.weight.requires_grad_(False)
+            self.lora_B.weight.requires_grad_(False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         base = FrozenGGUFLinearFn.apply(
@@ -107,6 +112,8 @@ class GGUFLoraLinear(nn.Module):
             self.shape, self.dequant_fn, self.compute_dtype,
             getattr(self, "_gguf_reader", None),
         )
+        if not self.trainable:
+            return base
         # Keep FP32 master factors on CPU; differentiable transfers make their
         # gradients accumulate on the persistent CPU Parameters.
         device = x.device
