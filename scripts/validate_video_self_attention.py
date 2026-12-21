@@ -165,7 +165,7 @@ def main() -> int:
     has_gate = model.has_gate
     trainable = {
         f"{layer_name}.{factor}": parameter
-        for layer_name in ("to_q", "to_k", "to_v", "to_out", "to_gate")
+        for layer_name in ("to_q", "to_k", "to_v", "to_out")
         if (layer := getattr(model, layer_name)) is not None
         for factor, parameter in (("A", layer.lora_A.weight), ("B", layer.lora_B.weight))
     }
