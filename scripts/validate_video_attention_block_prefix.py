@@ -174,12 +174,10 @@ def main():
                      ("sa_k", model.self_attention.to_k),
                      ("sa_v", model.self_attention.to_v),
                      ("sa_out", model.self_attention.to_out),
-                     ("sa_gate", model.self_attention.to_gate),
                      ("ca_q", model.text_attention.attention.to_q),
                      ("ca_k", model.text_attention.attention.to_k),
                      ("ca_v", model.text_attention.attention.to_v),
                      ("ca_out", model.text_attention.attention.to_out),
-                     ("ca_gate", model.text_attention.attention.to_gate),
                  ) if layer is not None
                  for factor, param in (("A", layer.lora_A.weight), ("B", layer.lora_B.weight))}
     initial = {name: param.detach().clone() for name, param in trainable.items()}
